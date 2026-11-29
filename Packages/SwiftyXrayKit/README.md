@@ -4,13 +4,12 @@ A Swift package for running Xray-core inside a `NEPacketTunnelProvider` on iOS a
 
 [![SPM](https://img.shields.io/badge/SwiftPM-compatible-brightgreen.svg?style=flat)](https://github.com/apple/swift-package-manager)
 [![Swift 6.0](https://img.shields.io/badge/language-Swift6.0-orange.svg?style=flat)](https://developer.apple.com/swift)
-![Build](https://github.com/dima-u/SwiftyXrayKit/actions/workflows/swift.yml/badge.svg)
 
 ## Overview
 
-SwiftyXrayKit wraps [`libXray-apple`](https://github.com/dima-u/libXray-apple) — a custom Apple-platform build of [XTLS/libXray](https://github.com/XTLS/libXray) using a patched [Xray-core](https://github.com/dima-u/Xray-core-apple). The key patch makes Xray's TUN inbound work over a `SOCK_STREAM` socketpair, which is required inside the iOS Network Extension sandbox where `SOCK_SEQPACKET` is forbidden.
+SwiftyXrayKit wraps **LibXray** — a custom Apple-platform build of the Chumpy core ([`ChumpyXray/cucx`](https://github.com/ChumpyXray/cucx), private) using a patched [Xray-core](https://github.com/XTLS/Xray-core) (previously [`dima-u/libXray-apple`](https://github.com/dima-u/libXray-apple), whose patches were ported forward). The key patch makes Xray's TUN inbound work over a `SOCK_STREAM` socketpair, which is required inside the iOS Network Extension sandbox where `SOCK_SEQPACKET` is forbidden.
 
-No SOCKS5 proxy or tun2socks layer needed — packets flow directly between `NEPacketTunnelFlow` and Xray's gVisor TUN stack.
+No SOCKS5 proxy or tun2socks layer needed — packets flow directly between `NEPacketTunnelFlow` and Xray's TUN stack.
 
 ## What's included
 
@@ -23,7 +22,7 @@ No SOCKS5 proxy or tun2socks layer needed — packets flow directly between `NEP
 
 ## Features
 
-- ✅ Based on Xray-core v26.3.27
+- ✅ Based on Xray-core v26.10.31 (ChumpyXray/cucx build; full protocol set — not slimmed)
 - ✅ iOS 15+ and macOS 13+
 - ✅ Direct TUN inbound — no SOCKS5 or tun2socks
 - ✅ Share link input (VMess, VLESS, and others)
@@ -34,9 +33,14 @@ No SOCKS5 proxy or tun2socks layer needed — packets flow directly between `NEP
 
 ## Installation
 
+This kit ships as a local package of the app (`Packages/SwiftyXrayKit`); the
+binary target points at the `LibXray.xcframework.zip` release asset in this
+repository (tag `core-*`, built by the cucx CI) — update both URL and
+checksum when the core moves.
+
 ```swift
 dependencies: [
-    .package(url: "https://github.com/dima-u/SwiftyXrayKit.git", from: "1.1.0")
+    .package(path: "Packages/SwiftyXrayKit")
 ]
 ```
 
@@ -156,14 +160,22 @@ print("↑ \(stats.sent) ↓ \(stats.received)")
 
 ## Backend
 
-The xcframework is built from [`dima-u/libXray-apple`](https://github.com/dima-u/libXray-apple) with patches on top of [`dima-u/Xray-core-apple`](https://github.com/dima-u/Xray-core-apple):
+The xcframework is built from **ChumpyXray/cucx** (bindings `chumpycore` + the
+`libXray` compat surface), pinned to xray-core v26.10.31 and carrying the
+patches ported forward from [`dima-u/libXray-apple`](https://github.com/dima-u/libXray-apple) / [`dima-u/Xray-core-apple`](https://github.com/dima-u/Xray-core-apple):
 
-- **`tun_darwin.go`** — `SOCK_STREAM` socketpair support in the TUN inbound (iOS NE sandbox doesn't allow `SOCK_SEQPACKET`)
-- **`stack_gvisor.go`** — `SetTCPBufMaxKB`, `SetTCPMaxInFlight` tuning; reduced TIME_WAIT (60s → 15s)
-- **`udp_fullcone.go`** — `SetMaxUDPConns` with enforcement
-- **`condition_geoip.go`** — `ClearGeoIPCache` for clean restart
-- **`tls/config.go`** — `ResetSessionCache` for clean restart
-- **`distro/all/all.go`** — slimmed to: VLESS/VMess outbound, REALITY, WebSocket, xHTTP, splitHTTP
+- **`tun_darwin`** — `SOCK_STREAM` socketpair support in the TUN inbound (iOS NE sandbox doesn't allow `SOCK_SEQPACKET`)
+- **`udp_fullcone`** — `SetMaxUDPConns` with enforcement
+- **`tls/config`** — `ResetSessionCache` for clean restart
+
+Not carried over (obsolete on v26.10.31): the gVisor tuning patch
+(`SetTCPBufMaxKB`/`SetTCPMaxInFlight` remain in the API as no-ops — gVisor
+was removed upstream and the new TUN stack needs no tuning), the geoip
+cache-clear patch (WeakCacheMap now), and the slim distro build.
+
+The share-link conversion (`ConvertShareLinksToXrayJson`) is the Chumpy
+cross-platform port of the Android client's parsers — the same bytes the
+Android app produces.
 
 ## License
 

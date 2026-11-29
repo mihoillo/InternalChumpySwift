@@ -19,8 +19,8 @@ let package = Package(
     targets: [
       .binaryTarget(
         name: "LibXray",
-        url: "https://github.com/dima-u/libXray-apple/releases/download/v26.3.27-ios/LibXray.xcframework.zip",
-        checksum: "3a0f43e908e8acaa84b17467614cded31d12cc1918a4f89eb928caecfd8b2b09"
+        url: "https://github.com/mihoillo/InternalChumpySwift/releases/download/core-v26.10.31/LibXray.xcframework.zip",
+        checksum: "2a2d4808594e072a7a914c3cac5d12aeba54a4d9432df7a2383c9454d2060c91"
       ),
       .target(
         name: "SwiftyXrayKit",
