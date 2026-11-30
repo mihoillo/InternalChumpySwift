@@ -72,7 +72,9 @@ public enum GeodataSources {
         (try? parse(sources)) ?? [:]
     }
 
-    private static func encode(_ sources: [String: String]) -> String {
+    /// Back to the JSON wire form — the custom routing's sourced-downloaded
+    /// databases ride the same string the panels' sources do.
+    public static func encode(_ sources: [String: String]) -> String {
         guard !sources.isEmpty else { return "" }
         return JSONX.toJSONString(
             sources.mapValues { $0 as NSString }

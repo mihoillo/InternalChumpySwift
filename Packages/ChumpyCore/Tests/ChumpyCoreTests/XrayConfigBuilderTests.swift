@@ -42,9 +42,22 @@ final class XrayConfigBuilderTests: XCTestCase {
         }
     }
 
-    func testGlobalRulesAllCarryEffectiveFields() throws {
+    /// A subscription follow without rules to follow is the plain everything
+    /// mode: nothing of the panel's rides, nothing of ours stands in the
+    /// way — the builder falls back to the disabled mode itself.
+    func testGlobalWithoutPanelRulesCarriesNoRules() throws {
         let rules = try rulesOf(try XrayConfigBuilder.buildFull(profile: profile, mode: .global))
-        XCTAssertEqual(3, rules.count)
+        XCTAssertTrue(rules.isEmpty)
+    }
+
+    func testSessionRulesRideInEveryMode() throws {
+        var withRules = profile
+        withRules.routingRules = """
+        [{ "type": "field", "domain": ["domain:vk.ru"], "outboundTag": "direct" }]
+        """
+        let rules = try rulesOf(try XrayConfigBuilder.buildFull(profile: withRules, mode: .global))
+        // QUIC block, the two private nets, the panel's own rule.
+        XCTAssertEqual(4, rules.count)
         assertAllRulesEffective(rules)
         // The private nets go direct in every mode.
         XCTAssertTrue(rules.contains {
@@ -83,7 +96,9 @@ final class XrayConfigBuilderTests: XCTestCase {
     }
 
     func testQuicBlockMatchesPortAndNetwork() throws {
-        let rules = try rulesOf(try XrayConfigBuilder.buildFull(profile: profile, mode: .global))
+        // A bypass mode keeps the session rules on; the plain follow
+        // without panel rules is the disabled mode, rules and all.
+        let rules = try rulesOf(try XrayConfigBuilder.buildFull(profile: profile, mode: .ru))
         let quic = rules.first { $0["outboundTag"] as? String == "block" }
         XCTAssertEqual("443", quic?["port"] as? String)
         XCTAssertEqual("udp", quic?["network"] as? String)
@@ -97,9 +112,12 @@ final class XrayConfigBuilderTests: XCTestCase {
         member2.id = "2"
         member2.server = "second.example.com"
 
+        // A bypass mode keeps the catch-all on the balancer; the plain
+        // follow without rules is the disabled mode — nothing rides, the
+        // core's own first-outbound default answers instead.
         let configJSON = try XrayConfigBuilder.buildFull(
             profile: balancer,
-            mode: .global,
+            mode: .ru,
             members: [profile, member2]
         )
         let config = try JSONSerialization.jsonObject(with: Data(configJSON.utf8)) as? [String: Any]
@@ -211,5 +229,113 @@ final class XrayConfigBuilderTests: XCTestCase {
         let routing = config?["routing"] as? [String: Any]
         XCTAssertEqual("AsIs", routing?["domainStrategy"] as? String)
         XCTAssertEqual(0, (routing?["rules"] as? [Any])?.count)
+    }
+
+    // MARK: - Custom routing
+
+    /// Custom routing is exclusive: it owns the entire rule chain, with no
+    /// hidden region, QUIC, private, or panel rules mixed in.
+    func testCustomRoutingOwnsTheEntireChain() throws {
+        var withRules = profile
+        withRules.routingRules = """
+        [{ "type": "field", "domain": ["domain:vk.ru"], "outboundTag": "direct" }]
+        """
+        let custom = CustomRouting(
+            enabled: true,
+            blocked: ["blocked.example"],
+            direct: ["geoip:ru"],
+            proxy: ["domain:proxy.example"]
+        )
+        let rules = try rulesOf(try XrayConfigBuilder.buildFull(
+            profile: withRules, mode: .ru, customRouting: custom
+        ))
+        // One rule per stage plus the fall-through.
+        XCTAssertEqual(4, rules.count)
+        assertAllRulesEffective(rules)
+        XCTAssertFalse(rules.contains { $0["protocol"] != nil }, "no hidden bittorrent rule")
+        XCTAssertFalse(rules.contains {
+            ($0["ip"] as? [Any])?.first as? String == "geoip:private"
+        })
+        XCTAssertFalse(rules.contains {
+            ($0["domain"] as? [Any])?.first as? String == "domain:vk.ru"
+        })
+        let last = rules.last
+        XCTAssertEqual("proxy", last?["outboundTag"] as? String)
+        XCTAssertEqual("tcp,udp", last?["network"] as? String)
+    }
+
+    /// The entry spellings the bare values take: a bare domain becomes a
+    /// `domain:` one, an address rides the ip side, the prefixed ones
+    /// ride as written — the geoip: spellings lowercased, ext: files
+    /// sorted by the name they speak of.
+    func testCustomRoutingParsesEntries() throws {
+        let custom = CustomRouting(
+            enabled: true,
+            direct: [
+                "example.com", "domain:chumpy.org", "geoip:ru",
+                "1.2.3.4/32", "ext:geoip-xx:cn", "GEOSITE:ads",
+            ]
+        )
+        let rules = try rulesOf(try XrayConfigBuilder.buildFull(
+            profile: profile, customRouting: custom
+        ))
+        let directDomain = rules.first {
+            $0["outboundTag"] as? String == "direct" && $0["domain"] != nil
+        }
+        let directDomains = (directDomain?["domain"] as? [Any] ?? []).compactMap { $0 as? String }
+        XCTAssertEqual(["domain:example.com", "domain:chumpy.org", "geosite:ads"], directDomains)
+        let directIp = rules.first {
+            $0["outboundTag"] as? String == "direct" && $0["ip"] != nil
+        }
+        let directIps = (directIp?["ip"] as? [Any] ?? []).compactMap { $0 as? String }
+        XCTAssertEqual(["geoip:ru", "1.2.3.4/32", "ext:geoip-xx:cn"], directIps)
+    }
+
+    /// The stages ride in the order the policy carries, the fall-through
+    /// always last.
+    func testCustomRoutingHonorsStageOrder() throws {
+        var custom = CustomRouting(
+            enabled: true,
+            blocked: ["b.example"],
+            direct: ["d.example"],
+            proxy: ["p.example"]
+        )
+        custom.stageOrder = [.proxy, .blocked, .direct]
+        let rules = try rulesOf(try XrayConfigBuilder.buildFull(
+            profile: profile, customRouting: custom
+        ))
+        let tags = rules.compactMap { $0["outboundTag"] as? String }
+        XCTAssertEqual(["proxy", "block", "direct", "proxy"], tags)
+    }
+
+    /// A balanced session aims the proxy stage and the fall-through at the
+    /// balancer instead of the plain proxy outbound.
+    func testCustomRoutingBalancerCarriesProxyStage() throws {
+        var balancer = Profile(id: "9", type: .balancer)
+        balancer.remarks = "Автовыбор"
+        balancer.balancerStrategy = "random"
+        let custom = CustomRouting(enabled: true, proxy: ["p.example"])
+        let configJSON = try XrayConfigBuilder.buildFull(
+            profile: balancer, mode: .disabled, members: [profile], customRouting: custom
+        )
+        let config = try JSONSerialization.jsonObject(with: Data(configJSON.utf8)) as? [String: Any]
+        let balancers = (config?["routing"] as? [String: Any])?["balancers"] as? [[String: Any]] ?? []
+        XCTAssertEqual(1, balancers.count)
+        let rules = try rulesOf(configJSON)
+        let proxyStage = rules.first { $0["domain"] != nil }
+        XCTAssertEqual("balancer", proxyStage?["balancerTag"] as? String)
+        XCTAssertEqual("balancer", rules.last?["balancerTag"] as? String)
+    }
+
+    /// Off, the custom policy stands nobody's way — the mode above decides
+    /// alone, the entries nothing but preparation.
+    func testDisabledCustomRoutingSparesTheChain() throws {
+        let custom = CustomRouting(enabled: false, blocked: ["blocked.example"])
+        let rules = try rulesOf(try XrayConfigBuilder.buildFull(
+            profile: profile, mode: .ru, customRouting: custom
+        ))
+        XCTAssertFalse(rules.contains {
+            ($0["domain"] as? [Any])?.first as? String == "domain:blocked.example"
+        })
     }
 }

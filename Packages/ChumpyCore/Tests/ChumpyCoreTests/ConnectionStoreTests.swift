@@ -42,6 +42,39 @@ final class ConnectionStoreTests: XCTestCase {
         XCTAssertEqual("https://example.com/204", read.testURL)
     }
 
+    /// The custom routing policy rides the snapshot with the rest; a
+    /// snapshot written before it existed decodes the policy as off.
+    func testCustomRoutingRoundTripsAndDefaultsCold() {
+        var settings = ConnectionSettings()
+        settings.routingMode = .disabled
+        settings.customRouting.enabled = true
+        settings.customRouting.blocked = ["ads.example"]
+        settings.customRouting.direct = ["geoip:ru"]
+        settings.customRouting.geositeUrl = "https://example.com/geosite.dat"
+        settings.customRouting.stageOrder = [.proxy, .direct, .blocked]
+        ConnectionStore.update(settings, defaults: defaults)
+
+        let read = ConnectionStore.current(defaults: defaults)
+        XCTAssertEqual(RoutingMode.disabled, read.routingMode)
+        XCTAssertTrue(read.customRouting.enabled)
+        XCTAssertEqual(["ads.example"], read.customRouting.blocked)
+        XCTAssertEqual(["geoip:ru"], read.customRouting.direct)
+        XCTAssertEqual(
+            "https://example.com/geosite.dat", read.customRouting.geositeUrl
+        )
+        XCTAssertEqual([.proxy, .direct, .blocked], read.customRouting.stageOrder)
+
+        // An old snapshot, written before the policy existed: off, cold.
+        let snapshot = """
+        {"selectedSubscriptionID":"s","selectedProfileID":"p",
+         "routingMode":"global","testURL":"https://example.com/204"}
+        """
+        defaults.set(Data(snapshot.utf8), forKey: "chumpy.connection.settings")
+        let cold = ConnectionStore.current(defaults: defaults)
+        XCTAssertFalse(cold.customRouting.enabled)
+        XCTAssertEqual(CustomRouteStage.allCases, cold.customRouting.stageOrder)
+    }
+
     func testEmptyTestURLFallsBackToDefault() {
         var settings = ConnectionSettings()
         settings.testURL = ""

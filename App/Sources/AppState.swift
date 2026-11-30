@@ -140,14 +140,19 @@ final class AppState: ObservableObject {
                 profile: profile,
                 mode: settings.routingMode,
                 members: members,
-                testURL: settings.testURL
+                testURL: settings.testURL,
+                customRouting: settings.customRouting
             )
             // Geodata: the routing's references aimed at files the asset
             // directory actually holds — cached, downloaded, or already
-            // there. Ported from `repository.prepareGeodata`.
+            // there. Ported from `repository.prepareGeodata`; the custom
+            // routing's own databases, when enabled, ride over the panel's.
             config = try await GeodataFiles.shared.prepare(
                 config: config,
-                sources: profile.geodataSources,
+                sources: GeodataSources.merge(
+                    profile.geodataSources,
+                    GeodataSources.encode(settings.customRouting.geodataSources)
+                ),
                 directory: ChumpyConstant.dataDir,
                 allowStandardFallback:
                     settings.routingMode == .global && !profile.routingRules.isEmpty,

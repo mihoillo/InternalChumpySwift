@@ -12,46 +12,28 @@ import SwiftyXrayKit
 /// doesn't repeat it — the card speaks its rows alone.
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
-    @AppStorage(
-        ChumpyConstant.Keys.routingMode,
-        store: ChumpyConstant.sharedDefaults
-    ) private var routingMode: RoutingMode.RawValue = RoutingMode.global.rawValue
+    /// The routing mode, held from the connection store the connect flow
+    /// reads — the tile strip writes through it, so a pick is live on the
+    /// very next connect. (The old menu here wrote a defaults key nothing
+    /// ever read; the strip replaces it.)
+    @State private var routingMode: RoutingMode = .global
+    /// Whether the selected profile carries the panel's own routing — a
+    /// "follow subscription" pick without rules to follow shows as the
+    /// plain everything mode, the config builder falls back the same way.
+    @State private var subscriptionAvailable = false
+    @State private var showCustomRouting = false
+    @State private var showSpoofEditor = false
     @AppStorage(
         ChumpyConstant.Keys.testURL,
         store: ChumpyConstant.sharedDefaults
     ) private var testURL: String = "https://www.gstatic.com/generate_204"
-    // The spoof's settings, all of them: the mode and the strings the
-    // fingerprint claims. Blank means the default — the pinned version,
-    // the device's honest OS and model — so the fields double as
-    // overrides, never as required input.
+    // The spoof's mode stays on the card; the strings live in their own
+    // sheet. The identity's two identifiers stay too — the minting below
+    // reads and writes them straight.
     @AppStorage(
         ChumpyConstant.Keys.spoofMode,
         store: ChumpyConstant.sharedDefaults
     ) private var spoofModeRaw = SpoofMode.happ.rawValue
-    @AppStorage(
-        ChumpyConstant.Keys.happAppVersion,
-        store: ChumpyConstant.sharedDefaults
-    ) private var happAppVersion = ""
-    @AppStorage(
-        ChumpyConstant.Keys.incyAppVersion,
-        store: ChumpyConstant.sharedDefaults
-    ) private var incyAppVersion = ""
-    @AppStorage(
-        ChumpyConstant.Keys.happOs,
-        store: ChumpyConstant.sharedDefaults
-    ) private var happOs = ""
-    @AppStorage(
-        ChumpyConstant.Keys.happOsVersion,
-        store: ChumpyConstant.sharedDefaults
-    ) private var happOsVersion = ""
-    @AppStorage(
-        ChumpyConstant.Keys.happDeviceModel,
-        store: ChumpyConstant.sharedDefaults
-    ) private var happDeviceModel = ""
-    @AppStorage(
-        ChumpyConstant.Keys.happLocale,
-        store: ChumpyConstant.sharedDefaults
-    ) private var happLocale = ""
     @AppStorage(
         ChumpyConstant.Keys.happUserId,
         store: ChumpyConstant.sharedDefaults
@@ -60,12 +42,6 @@ struct SettingsView: View {
         ChumpyConstant.Keys.happHwid,
         store: ChumpyConstant.sharedDefaults
     ) private var happHwid = ""
-    @AppStorage(
-        ChumpyConstant.Keys.happSendHwid,
-        store: ChumpyConstant.sharedDefaults
-    ) private var happSendHwid = true
-    /// The regenerate confirmation's own flag.
-    @State private var regeneratePending = false
     /// The subscriptions' own word, re-read from the store on every
     /// appear — the auto-update card's rows.
     @State private var subscriptions: [SubscriptionEntity] = []
@@ -90,11 +66,24 @@ struct SettingsView: View {
         }
         .onAppear {
             subscriptions = store.subscriptions().sorted { $0.createdAt < $1.createdAt }
+            // The routing state, re-read from the store every appear: the
+            // connect flow reads the same one, a pick elsewhere lands here.
+            let settings = ConnectionStore.current()
+            routingMode = settings.routingMode
+            subscriptionAvailable = settings.selectedProfileID
+                .flatMap { store.profile(byID: $0) }
+                .map { !$0.routingRules.isEmpty } ?? false
             // The spoof's identity is generated once and kept: a blank
-            // user id or HWID is minted right here, so the fields never
-            // show empty and no fetch can mint a second one.
+            // user id or HWID is minted right here, so no fetch can mint
+            // a second one.
             if happUserId.isEmpty { happUserId = HappSpoof.randomUserId() }
             if happHwid.isEmpty { happHwid = HappSpoof.randomHwid() }
+        }
+        .sheet(isPresented: $showSpoofEditor) {
+            SpoofEditorSheet()
+        }
+        .sheet(isPresented: $showCustomRouting) {
+            CustomRoutingSheet()
         }
     }
 
@@ -139,33 +128,16 @@ struct SettingsView: View {
 
     /// The connection card — no header of its own: the page's title in
     /// the header strip already speaks the word, and the card's rows
-    /// carry the rest.
+    /// carry the rest. The routing strip leads (ported from the Android
+    /// client's RoutingRow: the app-level modes, the custom rules'
+    /// doorway, then the regions under a divider), its hint beneath it,
+    /// the delay-test URL last.
     private var connectionCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Menu {
-                ForEach(RoutingMode.allCases) { mode in
-                    Button {
-                        Haptics.poke()
-                        routingMode = mode.rawValue
-                    } label: {
-                        if mode.rawValue == routingMode {
-                            Label(
-                                LocalizedStringKey(mode.localizationKey),
-                                systemImage: "checkmark"
-                            )
-                        } else {
-                            Text(LocalizedStringKey(mode.localizationKey))
-                        }
-                    }
-                }
-            } label: {
-                rowLabel(
-                    title: LocalizedStringKey(
-                        RoutingMode(rawValue: routingMode)?.localizationKey ?? "routing.global"
-                    ),
-                    subtitle: "settings.routing"
-                )
-            }
+            routingStrip
+            routingHint
+                .font(.system(size: 12))
+                .foregroundStyle(Color.secondary)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("settings.testURL")
@@ -186,6 +158,150 @@ struct SettingsView: View {
         }
         .padding(16)
         .chumpyCard()
+    }
+
+    // MARK: - Routing strip
+
+    /// The routing modes as tiles, picked right in the row the way the
+    /// Android client's own strip does: the app-level modes lead — the
+    /// plain everything mode, the subscription's own rules —, then the
+    /// custom rules' doorway, a thin divider, then the regions, each its
+    /// own flag. Ported from the Android client's `RoutingRow`.
+    private var routingStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                routingTile(
+                    title: "routing.disabled",
+                    icon: "slash.circle",
+                    selected: !customRoutingEnabled && effectiveMode == .disabled
+                ) {
+                    pick(.disabled)
+                }
+                routingTile(
+                    title: "routing.subscription",
+                    icon: "arrow.triangle.branch",
+                    selected: !customRoutingEnabled && effectiveMode == .global,
+                    enabled: subscriptionAvailable
+                ) {
+                    pick(.global)
+                }
+                // The custom rules' tile is a doorway, not a toggle: it
+                // leads to their sheet and only wears the accent while
+                // the rules are on.
+                routingTile(
+                    title: "routing.custom",
+                    icon: "slider.horizontal.3",
+                    selected: customRoutingEnabled
+                ) {
+                    showCustomRouting = true
+                }
+                stripDivider
+                ForEach(RoutingMode.allCases.filter { $0.region != nil }) { mode in
+                    routingTile(
+                        title: LocalizedStringKey("region.\(mode.rawValue)"),
+                        region: mode.region,
+                        selected: !customRoutingEnabled && effectiveMode == mode
+                    ) {
+                        pick(mode)
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    /// One routing tile: its glyph (a flag for the regions) over its
+    /// label, the accent's own fill while it stands.
+    private func routingTile(
+        title: LocalizedStringKey,
+        icon: String? = nil,
+        region: String? = nil,
+        selected: Bool,
+        enabled: Bool = true,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            Haptics.poke()
+            action()
+        } label: {
+            VStack(spacing: 6) {
+                if let region {
+                    FlagView(flag: Self.flagEmoji(region), fontSize: 22)
+                } else {
+                    Image(systemName: icon ?? "questionmark")
+                        .font(.system(size: 20))
+                }
+                Text(title)
+                    .font(.system(size: 12))
+                    .lineLimit(1)
+            }
+            .frame(minWidth: 64)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(selected ? Chumpy.accent.opacity(0.16) : Chumpy.surfaceContainerLow)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(selected ? Chumpy.accent : Color.clear, lineWidth: 1)
+            )
+            .foregroundStyle(selected ? Chumpy.accent : Color.primary)
+            .opacity(enabled ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
+    /// The strip's own divider: the app-level modes on one side, the
+    /// regions' presets on the other.
+    private var stripDivider: some View {
+        Rectangle()
+            .fill(Color.secondary.opacity(0.25))
+            .frame(width: 1, height: 44)
+    }
+
+    /// The selected mode's story — the strip's own caption, the way the
+    /// Android client's RoutingRow runs its hint under the tiles.
+    private var routingHint: Text {
+        if customRoutingEnabled {
+            return Text("routing.hint.custom")
+        }
+        switch effectiveMode {
+        case .disabled:
+            return Text("routing.hint.disabled")
+        case .global:
+            return Text("routing.hint.subscription")
+        default:
+            let name = NSLocalizedString("region.\(effectiveMode.rawValue)", comment: "")
+            return Text(
+                String(format: NSLocalizedString("routing.hint.dontRoute", comment: ""), name)
+            )
+        }
+    }
+
+    private var customRoutingEnabled: Bool {
+        ConnectionStore.current().customRouting.enabled
+    }
+
+    /// A "follow the subscription" pick without rules to follow is the
+    /// plain everything mode — the config builder falls back the same way.
+    private var effectiveMode: RoutingMode {
+        (routingMode == .global && !subscriptionAvailable) ? .disabled : routingMode
+    }
+
+    /// The strip's one write: the store answers, the connect flow reads
+    /// it fresh on the very next connect.
+    private func pick(_ mode: RoutingMode) {
+        routingMode = mode
+        ConnectionStore.update { $0.routingMode = mode }
+    }
+
+    /// The two-letter region code as its own flag emoji, the regional
+    /// indicators' own arithmetic.
+    private static func flagEmoji(_ region: String) -> String {
+        String(region.uppercased().unicodeScalars.map {
+            UnicodeScalar(0x1F1E6 + ($0.value - 65))!
+        })
     }
 
     // MARK: - Spoof
@@ -223,52 +339,23 @@ struct SettingsView: View {
             }
 
             if spoofMode != .off {
-                spoofField(
-                    "spoof.appVersion",
-                    text: appVersionBinding,
-                    placeholder: spoofMode == .incy
-                        ? HappSpoof.defaultIncyAppVersion
-                        : HappSpoof.defaultAppVersion
-                )
-                spoofField("spoof.locale", text: $happLocale, placeholder: HappSpoof.defaultLocale)
-                spoofField("spoof.os", text: $happOs, placeholder: HappSpoof.defaultOS)
-                spoofField("spoof.osVersion", text: $happOsVersion, placeholder: HappSpoof.defaultOsVersion())
-                spoofField("spoof.deviceModel", text: $happDeviceModel, placeholder: HappSpoof.defaultDeviceModel())
-                spoofField("spoof.userId", text: $happUserId, placeholder: HappSpoof.randomUserId())
-                spoofField("spoof.hwid", text: $happHwid, placeholder: HappSpoof.randomHwid())
-
-                Toggle(isOn: $happSendHwid) {
-                    Text("spoof.sendHwid")
-                }
-                .tint(Chumpy.accent)
-
-                Button(role: .destructive) {
+                // The strings' own doorway: the sheet below carries the
+                // fields, the HWID toggle, and the identity's regenerate.
+                Button {
                     Haptics.poke()
-                    regeneratePending = true
+                    showSpoofEditor = true
                 } label: {
-                    Label("spoof.regenerate", systemImage: "wand.and.rays")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Color.red)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.red.opacity(0.10))
-                        )
+                    HStack {
+                        Text("spoof.edit")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color.secondary)
+                    }
+                    .font(.system(size: 15))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .confirmationDialog(
-                    "spoof.regenerate.title",
-                    isPresented: $regeneratePending,
-                    titleVisibility: .visible
-                ) {
-                    Button("spoof.regenerate.confirm", role: .destructive) {
-                        happUserId = HappSpoof.randomUserId()
-                        happHwid = HappSpoof.randomHwid()
-                    }
-                } message: {
-                    Text("spoof.regenerate.text")
-                }
             }
         }
         .padding(16)
@@ -277,40 +364,6 @@ struct SettingsView: View {
 
     private var spoofMode: SpoofMode {
         SpoofMode(rawValue: spoofModeRaw) ?? .happ
-    }
-
-    /// The app-version field edits whichever client the current mode
-    /// claims — the two pinned versions live apart, like the Android
-    /// client's single field over the two settings.
-    private var appVersionBinding: Binding<String> {
-        Binding(
-            get: { spoofMode == .incy ? incyAppVersion : happAppVersion },
-            set: { value in
-                if spoofMode == .incy { incyAppVersion = value } else { happAppVersion = value }
-            }
-        )
-    }
-
-    /// One labelled string field — the connection card's own test-URL
-    /// shape, placeholder spelling the effective default.
-    private func spoofField(
-        _ label: LocalizedStringKey, text: Binding<String>, placeholder: String
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.system(size: 12))
-                .foregroundStyle(Color.secondary)
-            TextField(placeholder, text: text)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .font(.system(size: 15))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Chumpy.surfaceContainerLow)
-                )
-        }
     }
 
     // MARK: - Tunnel

@@ -16,19 +16,24 @@ public struct ConnectionSettings: Equatable {
     public var testURL: String
     /// The servers list's own standing order; the header's chip picks it.
     public var serversSort: ServersSort
+    /// The user's own routing lists and databases; off, the mode above
+    /// decides alone. Ported from the Android client's `CustomRouting`.
+    public var customRouting: CustomRouting
 
     public init(
         selectedSubscriptionID: String? = nil,
         selectedProfileID: String? = nil,
         routingMode: RoutingMode = .global,
         testURL: String = XrayConfigBuilder.defaultTestURL,
-        serversSort: ServersSort = .default
+        serversSort: ServersSort = .default,
+        customRouting: CustomRouting = CustomRouting()
     ) {
         self.selectedSubscriptionID = selectedSubscriptionID
         self.selectedProfileID = selectedProfileID
         self.routingMode = routingMode
         self.testURL = testURL
         self.serversSort = serversSort
+        self.customRouting = customRouting
     }
 }
 
@@ -47,7 +52,8 @@ public enum ConnectionStore {
             selectedProfileID: settings.selectedProfileID,
             routingMode: settings.routingMode,
             testURL: settings.testURL.isEmpty ? XrayConfigBuilder.defaultTestURL : settings.testURL,
-            serversSort: settings.serversSort ?? .default
+            serversSort: settings.serversSort ?? .default,
+            customRouting: settings.customRouting ?? CustomRouting()
         )
     }
 
@@ -60,7 +66,8 @@ public enum ConnectionStore {
             selectedProfileID: settings.selectedProfileID,
             routingMode: settings.routingMode,
             testURL: settings.testURL,
-            serversSort: settings.serversSort
+            serversSort: settings.serversSort,
+            customRouting: settings.customRouting
         )
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         defaults.set(data, forKey: key)
@@ -85,5 +92,7 @@ public enum ConnectionStore {
         var testURL: String
         /// Optional so snapshots written before the sort existed decode as nil.
         var serversSort: ServersSort?
+        /// Optional so snapshots written before custom routing existed decode as nil.
+        var customRouting: CustomRouting?
     }
 }
