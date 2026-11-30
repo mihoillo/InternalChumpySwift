@@ -277,17 +277,19 @@ final class XrayConfigBuilderTests: XCTestCase {
             ]
         )
         let rules = try rulesOf(try XrayConfigBuilder.buildFull(
-            profile: profile, customRouting: custom
+            profile: profile, mode: .ru, customRouting: custom
         ))
         let directDomain = rules.first {
             $0["outboundTag"] as? String == "direct" && $0["domain"] != nil
         }
-        let directDomains = (directDomain?["domain"] as? [Any] ?? []).compactMap { $0 as? String }
+        let directDomains: [String] = ((directDomain?["domain"] as? [Any]) ?? [])
+            .compactMap { $0 as? String }
         XCTAssertEqual(["domain:example.com", "domain:chumpy.org", "geosite:ads"], directDomains)
         let directIp = rules.first {
             $0["outboundTag"] as? String == "direct" && $0["ip"] != nil
         }
-        let directIps = (directIp?["ip"] as? [Any] ?? []).compactMap { $0 as? String }
+        let directIps: [String] = ((directIp?["ip"] as? [Any]) ?? [])
+            .compactMap { $0 as? String }
         XCTAssertEqual(["geoip:ru", "1.2.3.4/32", "ext:geoip-xx:cn"], directIps)
     }
 
@@ -302,7 +304,7 @@ final class XrayConfigBuilderTests: XCTestCase {
         )
         custom.stageOrder = [.proxy, .blocked, .direct]
         let rules = try rulesOf(try XrayConfigBuilder.buildFull(
-            profile: profile, customRouting: custom
+            profile: profile, mode: .ru, customRouting: custom
         ))
         let tags = rules.compactMap { $0["outboundTag"] as? String }
         XCTAssertEqual(["proxy", "block", "direct", "proxy"], tags)
