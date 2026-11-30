@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import ChumpyCore
+import SwiftyXrayKit
 
 /// The Connection settings page — the settings deck's middle leaf, the
 /// one the old single settings screen was: the connection card, the
@@ -782,13 +783,20 @@ struct AboutView: View {
             HStack {
                 Text("settings.coreVersion")
                 Spacer()
-                Text("Xray (libXray-apple v26.3.27)")
+                Text(coreVersion)
                     .foregroundStyle(.secondary)
             }
             .font(.system(size: 15))
         }
         .padding(16)
         .chumpyCard()
+    }
+
+    /// The live core version, asked of the framework itself — a hardcoded
+    /// string here once lied about the core after the swap to the cucx
+    /// build (it kept saying "libXray-apple v26.3.27" over v26.10.31).
+    private var coreVersion: String {
+        (try? SwiftyXray.xrayVersion()) ?? "—"
     }
 
     private var appVersion: String {
