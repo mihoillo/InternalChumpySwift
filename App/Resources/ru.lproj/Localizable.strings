@@ -185,3 +185,6 @@
 "customRouting.geositeUrl" = "Ссылка на geosite.dat";
 "customRouting.geoipUrl" = "Ссылка на geoip.dat";
 "spoof.edit" = "Изменить данные маскировки";
+
+"settings.emojiStickers" = "Эмодзи как стикеры";
+"settings.emojiStickers.hint" = "Начальные эмодзи имени висят стикерами вокруг значка региона";

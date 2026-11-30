@@ -458,6 +458,9 @@ struct InterfaceView: View {
     @AppStorage("accentKind") private var accentKind = ChumpyAccent.Kind.fixed.rawValue
     /// Twemoji's bundled flag faces rather than the platform's emoji font.
     @AppStorage("twemojiFlags") private var twemojiFlags = true
+    /// A name's leading emoji riding its region icon as outlined
+    /// stickers rather than staying title text.
+    @AppStorage("emojiStickers") private var emojiStickers = true
     @Environment(\.colorScheme) private var colorScheme
     /// The haptic gate — every poke in the app answers to it.
     @AppStorage("hapticFeedback") private var hapticFeedback: Bool = true
@@ -488,6 +491,7 @@ struct InterfaceView: View {
                 themeCard
                 iconCard
                 flagStyleCard
+                stickerCard
                 hapticsCard
             }
             .padding(.horizontal, 16)
@@ -774,6 +778,33 @@ struct InterfaceView: View {
                 FlagView(flag: "🇯🇵", fontSize: 14)
                 Text("settings.flagStyle.twemoji")
                     .font(.system(size: 14, weight: .medium))
+            }
+        }
+        .tint(Chumpy.accent)
+        .padding(16)
+        .chumpyCard()
+    }
+
+    // MARK: - Emoji stickers
+
+    /// The stickers' own card, the flag style's sibling: the one toggle
+    /// decides whether a name's leading emoji ride its region icon as
+    /// outlined stickers or stay plain title text. Ported from the
+    /// Android client's own toggle, its hint and all.
+    private var stickerCard: some View {
+        Toggle(isOn: Binding(
+            get: { emojiStickers },
+            set: { enabled in
+                Haptics.poke()
+                emojiStickers = enabled
+            }
+        )) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("settings.emojiStickers")
+                    .font(.system(size: 14, weight: .medium))
+                Text("settings.emojiStickers.hint")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.secondary)
             }
         }
         .tint(Chumpy.accent)

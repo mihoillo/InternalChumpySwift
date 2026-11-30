@@ -84,23 +84,17 @@ struct ServersView: View {
     private var header: some View {
         FlowStack(alignment: .center, spacing: 4) {
             if !model.profiles.isEmpty {
+                // The plain count, informational only: the ping sweep is
+                // the pull-to-refresh's own ask now — the chip never
+                // answers a tap and never wears a spinner.
                 InfoChip(
                     value: String(
                         format: NSLocalizedString("servers.total", bundle: .main, comment: ""),
                         model.profiles.count
                     ),
                     icon: "square.stack.3d.up",
-                    animateValue: true,
-                    action: {
-                        Task { await model.pingServers() }
-                    }
+                    animateValue: true
                 )
-                .overlay {
-                    if model.isPinging {
-                        ProgressView()
-                            .scaleEffect(0.7)
-                    }
-                }
             }
             if isSubscriptionExpired {
                 InfoChip(
@@ -728,10 +722,15 @@ private struct ServerGroupRow: View {
     /// True once this row has composed its first ping answer — the
     /// first reading is its own, not a change, so it stays silent.
     @State private var hasSeenPing = false
+    /// The Interface page's own gate on the name's leading emoji riding
+    /// the tile as stickers.
+    @AppStorage("emojiStickers") private var emojiStickers = true
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            rowContent
+            rowBody(selected: isSelected)
+                .padding(16)
+                .frame(minHeight: 72)
                 .background(
                     ZStack {
                         rowFill
@@ -744,22 +743,70 @@ private struct ServerGroupRow: View {
                     // the card's own last edge.
                     if !isLast { rowHairline }
                 }
-                .contextMenu { menu }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    // A concealed row stands where it always stood but stays out
+                    // of play: the menu's own "reveal" is its way back. The
+                    // standing row's tap is silence too — the pick already
+                    // speaks, the Android client's own law.
+                    guard !profile.concealed, !isSelected else { return }
+                    Haptics.poke()
+                    onSelect()
+                }
+                .contextMenu { menu } preview: { previewCard }
                 .onAppear { hasSeenPing = pingStamp.isMeasured }
                 .onChange(of: pingStamp) { _ in announcePingChange() }
             if profile.pinned {
-                // The pin at the row's top-right corner, rotated the way the
-                // Android client wears it — over the group's edge.
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(isSelected ? onAccent : Color.accentColor)
-                    .rotationEffect(.degrees(30))
-                    .offset(x: 14, y: -11)
-                    .padding(.trailing, 10)
+                pinBadge
             }
         }
         .opacity(profile.concealed ? 0.45 : 1)
         .animation(.easeInOut(duration: 0.18), value: isSelected)
+    }
+
+    /// The menu's own peek: the row as its own standalone card. The
+    /// snapshot of a grouped row reads as no card at all — the slice's
+    /// quiet tint all but vanishes over the peek's blur, leaving the
+    /// texts floating — so the peek hands the row a card of its own:
+    /// the opaque grouped fill, the full card's corners, the row in
+    /// its resting paint.
+    private var previewCard: some View {
+        rowBody(selected: false)
+            .padding(16)
+            .frame(minHeight: 72)
+            .background(
+                RoundedRectangle(cornerRadius: Chumpy.cardRadius, style: .continuous)
+                    .fill(Chumpy.surfaceContainer)
+            )
+    }
+
+    /// The pin's mark: a pinned row wears the pin itself, tucked into
+    /// the row's top-right corner — big enough to read, fully on the
+    /// row's own paint, at the row's own dice-rolled angle the way the
+    /// Android client wears it (15° to 45°, the needle walking into the
+    /// card). The accent's own readable ink — the one color built to
+    /// stand on the selected row's accent plate, and a quiet contrast
+    /// on the resting fill.
+    private var pinBadge: some View {
+        Image(systemName: "pin.fill")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(onAccent)
+            .rotationEffect(.degrees(pinTilt))
+            .padding(.trailing, 10)
+            .padding(.top, 8)
+            .allowsHitTesting(false)
+    }
+
+    /// The pin's own throw of the dice, rolled once per row and staying
+    /// rolled: the same row shows the same pin every time it comes
+    /// around. A djb2 hash — Swift's own `hashValue` is seeded anew
+    /// every run, and the pin would shimmer across restarts.
+    private var pinTilt: Double {
+        var hash: UInt64 = 5381
+        for scalar in profile.id.unicodeScalars {
+            hash = (hash &* 33) &+ UInt64(scalar.value)
+        }
+        return 15 + Double(hash % 31)
     }
 
     /// The row's own paint, riding behind the content as its background —
@@ -831,15 +878,18 @@ private struct ServerGroupRow: View {
         PingStamp(delay: profile.testDelayMillis, at: profile.lastTestAt)
     }
 
-    private var rowContent: some View {
+    /// The row's own body, parametric in its selection so the context
+    /// menu's peek can wear the resting paint whatever the live row
+    /// stands in.
+    private func rowBody(selected: Bool) -> some View {
         HStack(spacing: 16) {
-            tile
+            tile(selected: selected)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(title)
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(isSelected ? onAccent : Color.primary)
+                        .foregroundStyle(selected ? onAccent : Color.primary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     // The last real ping, with the sweep's hand-over:
@@ -850,7 +900,7 @@ private struct ServerGroupRow: View {
                         Text("  ·  \(pingText)")
                             .font(.system(size: 13))
                             .lineLimit(1)
-                            .foregroundStyle(pingColor)
+                            .foregroundStyle(pingColor(selected: selected))
                             .id(pingStamp)
                             .transition(
                                 .asymmetric(
@@ -866,7 +916,7 @@ private struct ServerGroupRow: View {
                 )
                 Text(subtitle)
                     .font(.system(size: 13))
-                    .foregroundStyle(isSelected ? onAccent.opacity(0.78) : Color.secondary)
+                    .foregroundStyle(selected ? onAccent.opacity(0.78) : Color.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -876,26 +926,9 @@ private struct ServerGroupRow: View {
             if profile.concealed {
                 Image(systemName: "eye.slash")
                     .font(.system(size: 14))
-                    .foregroundStyle(isSelected ? onAccent : Color.secondary)
+                    .foregroundStyle(selected ? onAccent : Color.secondary)
             }
         }
-        .padding(16)
-        .frame(minHeight: 72)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            // A concealed row stands where it always stood but stays out
-            // of play: the menu's own "reveal" is its way back. The
-            // standing row's tap is silence too — the pick already
-            // speaks, the Android client's own law.
-            guard !profile.concealed, !isSelected else { return }
-            Haptics.poke()
-            onSelect()
-        }
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                Haptics.poke()
-            }
-        )
     }
 
     /// The square 40pt tile with a 12pt corner, concentric with the
@@ -904,22 +937,28 @@ private struct ServerGroupRow: View {
     /// and 28 − 16 = 12 keeps the gap between the two curves even all
     /// the way round — the iOS nesting law. White-tinted over the
     /// accent plate, tonal at rest. The flag rides the slot, names
-    /// without one keep the globe, balancers keep the explore compass.
-    private var tile: some View {
+    /// without one keep the globe, balancers keep the explore compass;
+    /// the name's leading emoji ride the tile's corners as stickers.
+    private func tile(selected: Bool) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isSelected ? onAccent.opacity(0.16) : Chumpy.secondaryContainer)
+                .fill(selected ? onAccent.opacity(0.16) : Chumpy.secondaryContainer)
                 .frame(width: 40, height: 40)
             if let flag = leadingFlag {
                 FlagView(flag: flag, fontSize: 20)
             } else if profile.type == .balancer {
                 Image(systemName: "safari")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(isSelected ? onAccent : Color.accentColor)
+                    .foregroundStyle(selected ? onAccent : Color.accentColor)
             } else {
                 Image(systemName: "globe")
                     .font(.system(size: 16, weight: .regular))
-                    .foregroundStyle(isSelected ? onAccent : Color.accentColor)
+                    .foregroundStyle(selected ? onAccent : Color.accentColor)
+            }
+            // The name's leading emoji as stickers around the tile,
+            // matching the flag style — with their white outline.
+            if !stickers.isEmpty {
+                EmojiStickers(emojis: stickers)
             }
         }
     }
@@ -935,10 +974,23 @@ private struct ServerGroupRow: View {
         identity.flag
     }
 
+    /// The emoji some panels pack in past the flag, with the sticker
+    /// setting on, come off the title too and ride the tile's corners
+    /// as outlined stickers; while off they stay title text, exactly
+    /// as they were.
+    private var parts: (stickers: [String], title: String) {
+        guard emojiStickers else { return ([], identity.title) }
+        return ChumpyEmoji.splitLeading(identity.title)
+    }
+
+    private var stickers: [String] {
+        parts.stickers
+    }
+
     private var title: String {
         // A name that was only its flag keeps the address instead of
         // saying nothing.
-        identity.title.isEmpty ? profile.server : identity.title
+        parts.title.isEmpty ? profile.server : parts.title
     }
 
     /// "· N ms" or the offline tail — only once the row has ever answered a
@@ -960,8 +1012,8 @@ private struct ServerGroupRow: View {
     /// tail takes the accent tone — the original's HIGH_PING_MILLIS.
     /// On the selected plate the tail rides white, like all the row's
     /// ink.
-    private var pingColor: Color {
-        if isSelected {
+    private func pingColor(selected: Bool) -> Color {
+        if selected {
             return onAccent.opacity(0.85)
         }
         if let delay = profile.testDelayMillis, delay >= 150 {
@@ -1124,63 +1176,74 @@ private struct SubscriptionChooserSheet: View {
     private func groupRow(id: String, name: String, subtitle: String, isFirst: Bool) -> some View {
         let isSelected = model.selectedSubscriptionID == id
 
-        return HStack(spacing: 16) {
+        return groupRowBody(name: name, subtitle: subtitle, selected: isSelected)
+            .padding(16)
+            .frame(minHeight: 72)
+            .background(rowFill(isFirst: isFirst, isLast: false, isSelected: isSelected))
+            .overlay(alignment: .bottom) {
+                // The add row always stands below this one, so the seam
+                // always carries the hairline.
+                rowHairline
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                Haptics.poke()
+                model.selectSubscription(id)
+                dismiss()
+            }
+            .contextMenu {
+                Button(role: .destructive) {
+                    Haptics.poke()
+                    model.deleteSubscription(id)
+                    dismiss()
+                } label: {
+                    Label("servers.deleteSubscription", systemImage: "trash")
+                }
+            } preview: {
+                // The peek wears the row as its own standalone card —
+                // the same fix the servers rows' peek carries.
+                groupRowBody(name: name, subtitle: subtitle, selected: false)
+                    .padding(16)
+                    .frame(minHeight: 72)
+                    .background(
+                        RoundedRectangle(cornerRadius: Chumpy.cardRadius, style: .continuous)
+                            .fill(Chumpy.surfaceContainer)
+                    )
+            }
+    }
+
+    /// The row's own body, parametric in its selection so the peek can
+    /// wear the resting paint whatever the live row stands in.
+    private func groupRowBody(name: String, subtitle: String, selected: Bool) -> some View {
+        HStack(spacing: 16) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? onAccent.opacity(0.16) : Chumpy.secondaryContainer)
+                    .fill(selected ? onAccent.opacity(0.16) : Chumpy.secondaryContainer)
                     .frame(width: 40, height: 40)
                 Image(systemName: "externaldrive.fill")
                     .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(isSelected ? onAccent : Color.accentColor)
+                    .foregroundStyle(selected ? onAccent : Color.accentColor)
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(name)
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(isSelected ? onAccent : Color.primary)
+                    .foregroundStyle(selected ? onAccent : Color.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(subtitle)
                     .font(.system(size: 13))
-                    .foregroundStyle(isSelected ? onAccent.opacity(0.78) : Color.secondary)
+                    .foregroundStyle(selected ? onAccent.opacity(0.78) : Color.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
 
             Spacer(minLength: 0)
 
-            if isSelected {
+            if selected {
                 Image(systemName: "checkmark")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(onAccent)
-            }
-        }
-        .padding(16)
-        .frame(minHeight: 72)
-        .background(rowFill(isFirst: isFirst, isLast: false, isSelected: isSelected))
-        .overlay(alignment: .bottom) {
-            // The add row always stands below this one, so the seam
-            // always carries the hairline.
-            rowHairline
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            Haptics.poke()
-            model.selectSubscription(id)
-            dismiss()
-        }
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                Haptics.poke()
-            }
-        )
-        .contextMenu {
-            Button(role: .destructive) {
-                Haptics.poke()
-                model.deleteSubscription(id)
-                dismiss()
-            } label: {
-                Label("servers.deleteSubscription", systemImage: "trash")
             }
         }
     }
