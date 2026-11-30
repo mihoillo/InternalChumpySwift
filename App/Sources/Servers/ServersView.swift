@@ -753,7 +753,7 @@ private struct ServerGroupRow: View {
                     Haptics.poke()
                     onSelect()
                 }
-                .contextMenu { menu } preview: { previewCard }
+                .chumpyContextMenu { menu } preview: { previewCard }
                 .onAppear { hasSeenPing = pingStamp.isMeasured }
                 .onChange(of: pingStamp) { _ in announcePingChange() }
             if profile.pinned {
@@ -1191,7 +1191,7 @@ private struct SubscriptionChooserSheet: View {
                 model.selectSubscription(id)
                 dismiss()
             }
-            .contextMenu {
+            .chumpyContextMenu {
                 Button(role: .destructive) {
                     Haptics.poke()
                     model.deleteSubscription(id)

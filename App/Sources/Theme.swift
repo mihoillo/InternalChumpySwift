@@ -313,6 +313,27 @@ struct UnevenCornerShape: Shape {
     }
 }
 
+// MARK: - Context menu with preview
+// The peek-taking context menu is iOS 16+; the 15 baseline keeps the
+// plain menu whose peek is the system's own snapshot.
+
+extension View {
+    /// The context menu with an explicit peek where the platform takes
+    /// one; below iOS 16 the plain menu, for the preview-taking variant
+    /// never reached the 15 baseline.
+    @ViewBuilder
+    func chumpyContextMenu<MenuItems: View, Preview: View>(
+        @ViewBuilder menuItems: () -> MenuItems,
+        @ViewBuilder preview: () -> Preview
+    ) -> some View {
+        if #available(iOS 16.0, *) {
+            contextMenu(menuItems: menuItems, preview: preview)
+        } else {
+            contextMenu(menuItems: menuItems)
+        }
+    }
+}
+
 // MARK: - InfoChip
 // Ported from the Android client's `InfoChip`: a compact tonal pill of a
 // value — icon, optional leading slot, `labelLarge` value text; the few
