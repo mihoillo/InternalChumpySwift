@@ -299,9 +299,10 @@ struct SettingsView: View {
     /// The two-letter region code as its own flag emoji, the regional
     /// indicators' own arithmetic.
     private static func flagEmoji(_ region: String) -> String {
-        String(region.uppercased().unicodeScalars.map {
-            UnicodeScalar(0x1F1E6 + ($0.value - 65))!
-        })
+        let scalars = region.uppercased().unicodeScalars.map {
+            Unicode.Scalar(0x1F1E6 + ($0.value - 65))!
+        }
+        return String(String.UnicodeScalarView(scalars))
     }
 
     // MARK: - Spoof
