@@ -39,7 +39,8 @@ final class ServersViewModel: ObservableObject {
     private let store = ProfileStore()
     private let trafficStore = DailyTrafficStore()
     private lazy var fetcher = SubscriptionFetcher(
-        tunnelUp: { [weak self] in self?.tunnelUp() ?? false }
+        tunnelUp: { [weak self] in self?.tunnelUp() ?? false },
+        happSpoof: { HappSpoof.fingerprintFromDefaults() }
     )
 
     /// The running sweep's generation; a stale one stops mid-flight.

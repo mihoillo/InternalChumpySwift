@@ -62,6 +62,26 @@ public enum ChumpyConstant {
         public static let routingMode = "chumpy.connection.routingMode"
         /// Delay-test URL.
         public static let testURL = "chumpy.connection.testURL"
+        /// Spoof mode raw value, see `SpoofMode` ("happ"/"incy"/"off").
+        public static let spoofMode = "chumpy.spoof.mode"
+        /// The spoof's claimed Happ app version; blank — the pinned default.
+        public static let happAppVersion = "chumpy.spoof.happ.appVersion"
+        /// The spoof's claimed INCY app version; blank — the pinned default.
+        public static let incyAppVersion = "chumpy.spoof.incy.appVersion"
+        /// The spoof's claimed OS; blank — the device's honest "iOS".
+        public static let happOs = "chumpy.spoof.happ.os"
+        /// The spoof's claimed OS version; blank — the device's own.
+        public static let happOsVersion = "chumpy.spoof.happ.osVersion"
+        /// The spoof's claimed device model; blank — the device's own.
+        public static let happDeviceModel = "chumpy.spoof.happ.deviceModel"
+        /// The spoof's claimed locale; blank — the pinned "en".
+        public static let happLocale = "chumpy.spoof.happ.locale"
+        /// The user id the panel binds the account to; minted once, kept.
+        public static let happUserId = "chumpy.spoof.happ.userId"
+        /// The HWID the panel binds the account to; minted once, kept.
+        public static let happHwid = "chumpy.spoof.happ.hwid"
+        /// Whether spoofed requests carry the HWID headers (Bool).
+        public static let happSendHwid = "chumpy.spoof.happ.sendHwid"
         /// Cumulative transferred bytes since connect (Double).
         public static let statsBytesTotal = "chumpy.tunnel.stats.bytesTotal"
         /// Unix timestamp of the last stats update.

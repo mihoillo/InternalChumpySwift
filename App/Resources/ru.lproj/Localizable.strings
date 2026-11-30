@@ -139,3 +139,21 @@
 "settings.accent.custom" = "Свой";
 "settings.accent.mono" = "Монохромный";
 "settings.flagStyle.twemoji" = "Флаги Twemoji";
+
+"settings.spoof" = "Спуффер";
+"spoof.client" = "Клиент";
+"spoof.as.happ" = "Маскировка под Happ";
+"spoof.as.incy" = "Маскировка под INCY";
+"spoof.off" = "Выключено";
+"spoof.appVersion" = "Версия приложения";
+"spoof.locale" = "Язык";
+"spoof.os" = "ОС";
+"spoof.osVersion" = "Версия ОС";
+"spoof.deviceModel" = "Модель устройства";
+"spoof.userId" = "ID пользователя";
+"spoof.hwid" = "HWID";
+"spoof.sendHwid" = "Отправлять HWID";
+"spoof.regenerate" = "Пересоздать личность";
+"spoof.regenerate.title" = "Пересоздать личность?";
+"spoof.regenerate.text" = "Новый ID пользователя и HWID займут место старых — панели увидят устройство, которое встречают впервые, а текущая личность исчезнет навсегда.";
+"spoof.regenerate.confirm" = "Пересоздать";

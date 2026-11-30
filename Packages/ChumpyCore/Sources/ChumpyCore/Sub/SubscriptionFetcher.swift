@@ -46,8 +46,17 @@ public final class SubscriptionFetcher {
     /// the very next fetch.
     public var tunnelUp: () -> Bool
 
-    public init(tunnelUp: @escaping () -> Bool = { false }) {
+    /// Whether the fetch dresses up as the Happ client; read at fetch
+    /// time, so a flip in the settings is live on the very next fetch.
+    /// Nil — the fetch goes out with the app's own UA and no x- headers.
+    public var happSpoof: () -> HappSpoof.Fingerprint?
+
+    public init(
+        tunnelUp: @escaping () -> Bool = { false },
+        happSpoof: @escaping () -> HappSpoof.Fingerprint? = { nil }
+    ) {
         self.tunnelUp = tunnelUp
+        self.happSpoof = happSpoof
     }
 
     // MARK: - Fetch
@@ -58,7 +67,18 @@ public final class SubscriptionFetcher {
         let url = try Self.validatedURL(rawURL)
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        // Every fetch dresses up as the Happ client when the spoof is on:
+        // the fingerprint takes the UA and the x- headers over from the
+        // app's own identity. Off — the plain chatty UA the panels key
+        // their response format off. Ported from the Android client's
+        // `fetchResponse`.
+        if let fingerprint = happSpoof() {
+            for (name, value) in HappSpoof.headers(fingerprint) {
+                request.setValue(value, forHTTPHeaderField: name)
+            }
+        } else {
+            request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        }
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         let (data, response) = try await Self.run(request, tunnelUp: tunnelUp())
 

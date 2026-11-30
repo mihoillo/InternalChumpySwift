@@ -20,6 +20,52 @@ struct SettingsView: View {
         ChumpyConstant.Keys.testURL,
         store: ChumpyConstant.sharedDefaults
     ) private var testURL: String = "https://www.gstatic.com/generate_204"
+    // The spoof's settings, all of them: the mode and the strings the
+    // fingerprint claims. Blank means the default — the pinned version,
+    // the device's honest OS and model — so the fields double as
+    // overrides, never as required input.
+    @AppStorage(
+        ChumpyConstant.Keys.spoofMode,
+        store: ChumpyConstant.sharedDefaults
+    ) private var spoofModeRaw = SpoofMode.happ.rawValue
+    @AppStorage(
+        ChumpyConstant.Keys.happAppVersion,
+        store: ChumpyConstant.sharedDefaults
+    ) private var happAppVersion = ""
+    @AppStorage(
+        ChumpyConstant.Keys.incyAppVersion,
+        store: ChumpyConstant.sharedDefaults
+    ) private var incyAppVersion = ""
+    @AppStorage(
+        ChumpyConstant.Keys.happOs,
+        store: ChumpyConstant.sharedDefaults
+    ) private var happOs = ""
+    @AppStorage(
+        ChumpyConstant.Keys.happOsVersion,
+        store: ChumpyConstant.sharedDefaults
+    ) private var happOsVersion = ""
+    @AppStorage(
+        ChumpyConstant.Keys.happDeviceModel,
+        store: ChumpyConstant.sharedDefaults
+    ) private var happDeviceModel = ""
+    @AppStorage(
+        ChumpyConstant.Keys.happLocale,
+        store: ChumpyConstant.sharedDefaults
+    ) private var happLocale = ""
+    @AppStorage(
+        ChumpyConstant.Keys.happUserId,
+        store: ChumpyConstant.sharedDefaults
+    ) private var happUserId = ""
+    @AppStorage(
+        ChumpyConstant.Keys.happHwid,
+        store: ChumpyConstant.sharedDefaults
+    ) private var happHwid = ""
+    @AppStorage(
+        ChumpyConstant.Keys.happSendHwid,
+        store: ChumpyConstant.sharedDefaults
+    ) private var happSendHwid = true
+    /// The regenerate confirmation's own flag.
+    @State private var regeneratePending = false
     /// The subscriptions' own word, re-read from the store on every
     /// appear — the auto-update card's rows.
     @State private var subscriptions: [SubscriptionEntity] = []
@@ -32,6 +78,7 @@ struct SettingsView: View {
         EdgeScrollView(tag: "connection") {
             VStack(spacing: 12) {
                 connectionCard
+                spoofCard
                 if !subscriptions.isEmpty {
                     subscriptionsCard
                 }
@@ -43,6 +90,11 @@ struct SettingsView: View {
         }
         .onAppear {
             subscriptions = store.subscriptions().sorted { $0.createdAt < $1.createdAt }
+            // The spoof's identity is generated once and kept: a blank
+            // user id or HWID is minted right here, so the fields never
+            // show empty and no fetch can mint a second one.
+            if happUserId.isEmpty { happUserId = HappSpoof.randomUserId() }
+            if happHwid.isEmpty { happHwid = HappSpoof.randomHwid() }
         }
     }
 
@@ -134,6 +186,131 @@ struct SettingsView: View {
         }
         .padding(16)
         .chumpyCard()
+    }
+
+    // MARK: - Spoof
+
+    /// The spoof card, the connection card's own downstairs neighbour —
+    /// where the Android client keeps the block too. The mode picker
+    /// leads; the strings and the identity live beneath it, hidden while
+    /// the spoof is off. Ported from the Android client's spoof block in
+    /// `SettingsScreens.kt`.
+    private var spoofCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ChartHeader(icon: "theatermasks", title: "settings.spoof")
+
+            Menu {
+                ForEach(SpoofMode.allCases) { mode in
+                    Button {
+                        Haptics.poke()
+                        spoofModeRaw = mode.rawValue
+                    } label: {
+                        if mode.rawValue == spoofModeRaw {
+                            Label(
+                                LocalizedStringKey(mode.localizationKey),
+                                systemImage: "checkmark"
+                            )
+                        } else {
+                            Text(LocalizedStringKey(mode.localizationKey))
+                        }
+                    }
+                }
+            } label: {
+                rowLabel(
+                    title: LocalizedStringKey(spoofMode.localizationKey),
+                    subtitle: "spoof.client"
+                )
+            }
+
+            if spoofMode != .off {
+                spoofField(
+                    "spoof.appVersion",
+                    text: appVersionBinding,
+                    placeholder: spoofMode == .incy
+                        ? HappSpoof.defaultIncyAppVersion
+                        : HappSpoof.defaultAppVersion
+                )
+                spoofField("spoof.locale", text: $happLocale, placeholder: HappSpoof.defaultLocale)
+                spoofField("spoof.os", text: $happOs, placeholder: HappSpoof.defaultOS)
+                spoofField("spoof.osVersion", text: $happOsVersion, placeholder: HappSpoof.defaultOsVersion())
+                spoofField("spoof.deviceModel", text: $happDeviceModel, placeholder: HappSpoof.defaultDeviceModel())
+                spoofField("spoof.userId", text: $happUserId, placeholder: HappSpoof.randomUserId())
+                spoofField("spoof.hwid", text: $happHwid, placeholder: HappSpoof.randomHwid())
+
+                Toggle(isOn: $happSendHwid) {
+                    Text("spoof.sendHwid")
+                }
+                .tint(Chumpy.accent)
+
+                Button(role: .destructive) {
+                    Haptics.poke()
+                    regeneratePending = true
+                } label: {
+                    Label("spoof.regenerate", systemImage: "wand.and.rays")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Color.red)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Color.red.opacity(0.10))
+                        )
+                }
+                .buttonStyle(.plain)
+                .confirmationDialog(
+                    "spoof.regenerate.title",
+                    isPresented: $regeneratePending,
+                    titleVisibility: .visible
+                ) {
+                    Button("spoof.regenerate.confirm", role: .destructive) {
+                        happUserId = HappSpoof.randomUserId()
+                        happHwid = HappSpoof.randomHwid()
+                    }
+                } message: {
+                    Text("spoof.regenerate.text")
+                }
+            }
+        }
+        .padding(16)
+        .chumpyCard()
+    }
+
+    private var spoofMode: SpoofMode {
+        SpoofMode(rawValue: spoofModeRaw) ?? .happ
+    }
+
+    /// The app-version field edits whichever client the current mode
+    /// claims — the two pinned versions live apart, like the Android
+    /// client's single field over the two settings.
+    private var appVersionBinding: Binding<String> {
+        Binding(
+            get: { spoofMode == .incy ? incyAppVersion : happAppVersion },
+            set: { value in
+                if spoofMode == .incy { incyAppVersion = value } else { happAppVersion = value }
+            }
+        )
+    }
+
+    /// One labelled string field — the connection card's own test-URL
+    /// shape, placeholder spelling the effective default.
+    private func spoofField(
+        _ label: LocalizedStringKey, text: Binding<String>, placeholder: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(Color.secondary)
+            TextField(placeholder, text: text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.system(size: 15))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Chumpy.surfaceContainerLow)
+                )
+        }
     }
 
     // MARK: - Tunnel

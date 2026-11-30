@@ -139,3 +139,21 @@
 "settings.accent.custom" = "Custom";
 "settings.accent.mono" = "Monochrome";
 "settings.flagStyle.twemoji" = "Twemoji flags";
+
+"settings.spoof" = "Spoofer";
+"spoof.client" = "Client";
+"spoof.as.happ" = "Spoof as Happ";
+"spoof.as.incy" = "Spoof as INCY";
+"spoof.off" = "Off";
+"spoof.appVersion" = "App version";
+"spoof.locale" = "Language";
+"spoof.os" = "OS";
+"spoof.osVersion" = "OS version";
+"spoof.deviceModel" = "Device model";
+"spoof.userId" = "User ID";
+"spoof.hwid" = "HWID";
+"spoof.sendHwid" = "Send HWID";
+"spoof.regenerate" = "Regenerate identity";
+"spoof.regenerate.title" = "Regenerate the identity?";
+"spoof.regenerate.text" = "A new user ID and hardware ID take the old one's place — the panels will see a fresh device they have never met, and the current identity is gone for good.";
+"spoof.regenerate.confirm" = "Regenerate";

@@ -67,7 +67,10 @@ enum SubscriptionAutoUpdate {
     /// cycle goes on.
     static func refreshDue() async {
         let store = ProfileStore()
-        let fetcher = SubscriptionFetcher(tunnelUp: tunnelUp)
+        let fetcher = SubscriptionFetcher(
+            tunnelUp: tunnelUp,
+            happSpoof: { HappSpoof.fingerprintFromDefaults() }
+        )
         for subscription in store.subscriptions() where AutoUpdatePolicy.isDue(subscription) {
             do {
                 let fetched = try await fetcher.fetchWithNestedExpansion(subscription.url)
