@@ -16,6 +16,14 @@ final class ServersViewModel: ObservableObject {
     @Published private(set) var updatingSubscriptionID: String?
     /// Whether a real-ping sweep over the list is running.
     @Published private(set) var isPinging = false
+    /// The running sweep's start, or nil — the stamp the row's old
+    /// answer wears struck through while the sweep asks again. Ported
+    /// from the Android client's `pingStartedAt`.
+    @Published private(set) var pingSweepStart: Date?
+    /// The profiles a single ask is measuring right now — their rows
+    /// wear the strike too, so the ask is never mistaken for being
+    /// ignored. Ported from the Android client's `pingingIds`.
+    @Published private(set) var pingingIds: Set<String> = []
     /// How many standalone configs wait outside any subscription.
     @Published private(set) var manualProfileCount = 0
     /// How many rows stand concealed behind the group's reveal chip.
@@ -272,6 +280,8 @@ final class ServersViewModel: ObservableObject {
     /// "test" path.
     func pingOne(_ profile: Profile) async {
         guard profile.type != .balancer else { return }
+        pingingIds.insert(profile.id)
+        defer { pingingIds.remove(profile.id) }
         let delay = DelayTester.measure(
             profile: profile, testURL: ConnectionStore.current().testURL
         )
@@ -297,8 +307,12 @@ final class ServersViewModel: ObservableObject {
         pingGeneration += 1
         let generation = pingGeneration
         isPinging = true
+        pingSweepStart = Date()
         defer {
-            if generation == pingGeneration { isPinging = false }
+            if generation == pingGeneration {
+                isPinging = false
+                pingSweepStart = nil
+            }
         }
 
         // A handful of measurement cores at a time, the next queued profile

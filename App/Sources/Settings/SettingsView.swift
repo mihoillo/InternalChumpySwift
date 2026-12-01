@@ -162,23 +162,26 @@ struct SettingsView: View {
 
     // MARK: - Routing strip
 
-    /// The routing modes as tiles, picked right in the row the way the
-    /// Android client's own strip does: the app-level modes lead — the
-    /// plain everything mode, the subscription's own rules —, then the
-    /// custom rules' doorway, a thin divider, then the regions, each its
-    /// own flag. Ported from the Android client's `RoutingRow`.
+    /// The routing modes as plain glyph squares, picked right in the
+    /// row the way the Android client's own strip does: the app-level
+    /// modes lead — the plain everything mode, the subscription's own
+    /// rules —, then the custom rules' doorway, a thin divider, then
+    /// the regions, each its own flag. The squares wear the color
+    /// swatches' own anatomy — the accent row's edge-to-edge law, so
+    /// a half square at the card's rounded end shows the row
+    /// continues instead of cutting the strip short.
     private var routingStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
                 routingTile(
-                    title: "routing.disabled",
+                    label: "routing.disabled",
                     icon: "slash.circle",
                     selected: !customRoutingEnabled && effectiveMode == .disabled
                 ) {
                     pick(.disabled)
                 }
                 routingTile(
-                    title: "routing.subscription",
+                    label: "routing.subscription",
                     icon: "arrow.triangle.branch",
                     selected: !customRoutingEnabled && effectiveMode == .global,
                     enabled: subscriptionAvailable
@@ -189,7 +192,7 @@ struct SettingsView: View {
                 // leads to their sheet and only wears the accent while
                 // the rules are on.
                 routingTile(
-                    title: "routing.custom",
+                    label: "routing.custom",
                     icon: "slider.horizontal.3",
                     selected: customRoutingEnabled
                 ) {
@@ -198,7 +201,7 @@ struct SettingsView: View {
                 stripDivider
                 ForEach(RoutingMode.allCases.filter { $0.region != nil }) { mode in
                     routingTile(
-                        title: LocalizedStringKey("region.\(mode.rawValue)"),
+                        label: LocalizedStringKey("region.\(mode.rawValue)"),
                         region: mode.region,
                         selected: !customRoutingEnabled && effectiveMode == mode
                     ) {
@@ -206,14 +209,18 @@ struct SettingsView: View {
                     }
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
         }
+        .padding(.horizontal, -16)
     }
 
-    /// One routing tile: its glyph (a flag for the regions) over its
-    /// label, the accent's own fill while it stands.
+    /// One routing tile: the mode's glyph (a flag for the regions) in
+    /// its own square, the accent's own fill while it stands — no
+    /// label, the strip's a11y word riding the accessibility label
+    /// instead, the color swatches' own 48-in-60 square anatomy.
     private func routingTile(
-        title: LocalizedStringKey,
+        label: LocalizedStringKey,
         icon: String? = nil,
         region: String? = nil,
         selected: Bool,
@@ -224,29 +231,24 @@ struct SettingsView: View {
             Haptics.poke()
             action()
         } label: {
-            VStack(spacing: 6) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(selected ? Chumpy.accent.opacity(0.16) : Chumpy.surfaceContainerLow)
                 if let region {
                     FlagView(flag: Self.flagEmoji(region), fontSize: 22)
                 } else {
                     Image(systemName: icon ?? "questionmark")
                         .font(.system(size: 20))
                 }
-                Text(title)
-                    .font(.system(size: 12))
-                    .lineLimit(1)
             }
-            .frame(minWidth: 64)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(selected ? Chumpy.accent.opacity(0.16) : Chumpy.surfaceContainerLow)
-            )
+            .frame(width: 48, height: 48)
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(selected ? Chumpy.accent : Color.clear, lineWidth: 1)
             )
             .foregroundStyle(selected ? Chumpy.accent : Color.primary)
             .opacity(enabled ? 1 : 0.45)
+            .accessibilityLabel(Text(label))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -257,7 +259,7 @@ struct SettingsView: View {
     private var stripDivider: some View {
         Rectangle()
             .fill(Color.secondary.opacity(0.25))
-            .frame(width: 1, height: 44)
+            .frame(width: 1, height: 36)
     }
 
     /// The selected mode's story — the strip's own caption, the way the
@@ -342,19 +344,22 @@ struct SettingsView: View {
             if spoofMode != .off {
                 // The strings' own doorway: the sheet below carries the
                 // fields, the HWID toggle, and the identity's regenerate.
+                // A whole-width tonal button — the app's own button
+                // anatomy, the reinstall profile's twin — instead of a
+                // bare list row, which read as a stray against the
+                // picker above.
                 Button {
                     Haptics.poke()
                     showSpoofEditor = true
                 } label: {
-                    HStack {
-                        Text("spoof.edit")
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color.secondary)
-                    }
-                    .font(.system(size: 15))
-                    .contentShape(Rectangle())
+                    Label("spoof.edit", systemImage: "square.and.pencil")
+                        .font(.system(size: 14, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Chumpy.surfaceContainerLow)
+                        )
                 }
                 .buttonStyle(.plain)
             }

@@ -334,6 +334,25 @@ extension View {
     }
 }
 
+// MARK: - Native numeric swap
+// The system's own morph for a value's change, where the platform
+// speaks it; the 15 baseline keeps the plain instant swap.
+
+extension View {
+    /// The system's own numeric morph — a fresh value takes the old
+    /// one's seat digit by digit — where the platform speaks it;
+    /// below iOS 16 the plain instant swap, for the transition-taking
+    /// variant never reached the 15 baseline.
+    @ViewBuilder
+    func chumpyNumericSwap() -> some View {
+        if #available(iOS 16.0, *) {
+            contentTransition(.numericText())
+        } else {
+            self
+        }
+    }
+}
+
 // MARK: - InfoChip
 // Ported from the Android client's `InfoChip`: a compact tonal pill of a
 // value — icon, optional leading slot, `labelLarge` value text; the few
@@ -678,15 +697,6 @@ struct EdgeScrollView<Content: View>: View {
     /// A plain hold on the shared reporter — the scroll only writes
     /// its word; it never re-renders on the shell's reads.
     private let reporter = ScrollReporter.shared
-    /// The pull-to-refresh's own driving state — plain @State, not an
-    /// observed object: only the little bar up top listens to it, so
-    /// the pull's every frame never recomposes the page under it.
-    /// Ported from the Android client's `WavyPullToRefreshBox`: the bar
-    /// fills with the pull and its wave grows, one soft poke marks the
-    /// release threshold, the wave runs along the bar while the
-    /// refresh itself runs, and the rows are held a little lower all
-    /// the while.
-    @State private var pullController = PullToRefreshController()
 
     @ViewBuilder var content: () -> Content
 
@@ -705,11 +715,10 @@ struct EdgeScrollView<Content: View>: View {
     /// The system's own word on the scroll, where the system speaks it.
     @available(iOS 18.0, *)
     private var modernScrollView: some View {
-        withBar(
-            ScrollView {
-                pullSpy(content())
-            }
-            .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
+        ScrollView {
+            pullSpy(content())
+        }
+        .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
                 // A scroll view at rest can sit at a negative offset — its
                 // top inset. The inset folds back in, so "scrolled" reads as
                 // points traveled from the start, zero-based.
@@ -722,169 +731,70 @@ struct EdgeScrollView<Content: View>: View {
             } action: { _, metrics in
                 reporter.report(metrics)
             }
-        )
     }
 
     /// The UIKit spy, for the systems that predate the official word.
     private var legacyScrollView: some View {
-        withBar(
-            ScrollView {
-                pullSpy(
-                    content()
-                        .background(ScrollOffsetSpy(reporter: reporter, pageTag: tag))
-                )
-            }
-        )
-    }
-
-    /// The refresh's own spy on the hosted scroll view, riding behind
-    /// the content like the offset spy does — the pull's mechanics all
-    /// speak UIKit under the hood, so they ride the real UIScrollView
-    /// on every iOS the app runs on.
-    @ViewBuilder
-    private func pullSpy(_ inner: some View) -> some View {
-        if let onRefresh {
-            inner.background(PullToRefreshSpy(controller: pullController, onRefresh: onRefresh))
-        } else {
-            inner
+        ScrollView {
+            pullSpy(
+                content()
+                    .background(ScrollOffsetSpy(reporter: reporter, pageTag: tag))
+            )
         }
     }
 
-    /// The wavy bar itself, floating at the scroll's top edge: it fades
-    /// in with the pull, fills and waves with it, and keeps waving while
-    /// the refresh runs. It never takes a touch.
+    /// The refresh's own spy on the hosted scroll view, riding behind
+    /// the content like the offset spy does — a real UIRefreshControl
+    /// speaks the whole pull natively, on every iOS the app runs on.
     @ViewBuilder
-    private func withBar(_ view: some View) -> some View {
-        if onRefresh != nil {
-            view.overlay(alignment: .top) {
-                PullIndicator(controller: pullController)
-                    .padding(.top, 10)
-                    .allowsHitTesting(false)
-            }
+    private func pullSpy(_ inner: some View) -> some View {
+        if let onRefresh {
+            inner.background(PullToRefreshSpy(onRefresh: onRefresh))
         } else {
-            view
+            inner
         }
     }
 }
 
 // MARK: - Pull to refresh
-// The Android client's own pull-to-refresh word, spoken natively: the
-// overscroll past the top drives the progress, the UIScrollView's own
-// rubber band is the rows' give, and an animated top inset is what pins
-// the rows lower while the refresh runs — the same mechanics
-// UIRefreshControl itself is built on.
-
-/// The pull's own state and mechanics. The scroll view reports every
-/// offset change; a drag past the top converts to progress, the
-/// crossing of the release threshold (80pt, the M3 measure) pokes the
-/// soft haptic once, and a release past it animates the top inset open,
-/// runs the refresh, and folds the inset back away after.
-final class PullToRefreshController: NSObject, ObservableObject {
-
-    /// The pull's answer as a share of the release threshold: 0 at rest,
-    /// 1 at the threshold, past it however far the rubber band reaches.
-    @Published var progress: CGFloat = 0
-    /// Whether the refresh itself is in flight — the bar's indeterminate
-    /// word, and the rows' own lower rest.
-    @Published var refreshing = false
-
-    var onRefresh: (() async -> Void)?
-
-    private weak var scrollView: UIScrollView?
-    private var observation: NSKeyValueObservation?
-    /// Whether the drag stands past the release threshold right now.
-    private var armed = false
-
-    private static let threshold: CGFloat = 80
-
-    func attach(_ scroll: UIScrollView) {
-        guard scrollView !== scroll else { return }
-        observation = nil
-        scrollView = scroll
-        observation = scroll.observe(\.contentOffset, options: [.new]) { [weak self] scroll, _ in
-            self?.handle(scroll)
-        }
-    }
-
-    /// Pull progress is only spoken while a finger drags and while the
-    /// rubber band folds back on its own after a short pull; a release
-    /// past the threshold is the refresh itself.
-    private func handle(_ scroll: UIScrollView) {
-        guard !refreshing else { return }
-        let pull = max(0, -scroll.contentOffset.y - scroll.adjustedContentInset.top)
-        let reach = pull / Self.threshold
-        // Published only on a real change: the ordinary scroll speaks a
-        // constant zero here, and the bar would re-render on every frame
-        // of travel for nothing.
-        speak(reach)
-        if scroll.isDragging {
-            if reach >= 1 && !armed {
-                // The threshold's own tick — a soft poke, a quarter of the
-                // tap's amplitude, telling the finger the pull is deep
-                // enough. The Android threshold poke's exact word.
-                armed = true
-                Haptics.softPoke()
-            } else if reach < 1 {
-                armed = false
-            }
-        } else if armed {
-            armed = false
-            trigger(scroll)
-        }
-    }
-
-    private func speak(_ reach: CGFloat) {
-        if abs(reach - progress) > 0.0001 {
-            progress = reach
-        }
-    }
-
-    /// The refresh itself: the rows rest lower while it runs — the same
-    /// animated top inset UIRefreshControl itself rides.
-    private func trigger(_ scroll: UIScrollView) {
-        progress = 1
-        refreshing = true
-        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-            scroll.contentInset.top += 60
-        }
-        Task { [weak self] in
-            await self?.onRefresh?()
-            self?.finish(scroll)
-        }
-    }
-
-    private func finish(_ scroll: UIScrollView) {
-        UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-            scroll.contentInset.top = max(0, scroll.contentInset.top - 60)
-        } completion: { [weak self] _ in
-            self?.refreshing = false
-            self?.progress = 0
-        }
-    }
-}
+// The system's own word on the pull: a real UIRefreshControl on the
+// hosted UIScrollView — the native gear every plain scroll view wears
+// (UIScrollView takes refresh controls as subviews since iOS 10),
+// growing with the pull, spinning while the ask runs, holding the rows
+// lower the whole while — every mechanic the custom bar had to paint by
+// hand, spoken by the platform itself. The one custom word is the
+// Android client's own threshold tick: a soft poke once the pull runs
+// deep enough to fire.
 
 /// The spy's door into UIKit for the pull: a plain view inside the
 /// scroll content that walks up to the UIScrollView hosting it and
-/// hands it to the controller. The refresh ask is refreshed on every
-/// update, so the closure always speaks the page's live word.
+/// gives it a real UIRefreshControl. The refresh ask is refreshed on
+/// every update, so the closure always speaks the page's live word.
 private struct PullToRefreshSpy: UIViewRepresentable {
-    let controller: PullToRefreshController
     var onRefresh: (() async -> Void)?
 
     func makeUIView(context: Context) -> PullToRefreshHostView {
-        PullToRefreshHostView(controller: controller)
+        PullToRefreshHostView()
     }
 
     func updateUIView(_ view: PullToRefreshHostView, context: Context) {
-        controller.onRefresh = onRefresh
+        view.onRefresh = onRefresh
     }
 }
 
 private final class PullToRefreshHostView: UIView {
-    private let controller: PullToRefreshController
+    var onRefresh: (() async -> Void)?
 
-    init(controller: PullToRefreshController) {
-        self.controller = controller
+    private weak var scrollView: UIScrollView?
+    private var observation: NSKeyValueObservation?
+    private var refreshControl: UIRefreshControl?
+    /// Whether the drag stands past the tick's depth right now.
+    private var armed = false
+    /// The pull's own depth that earns the tick — the Android client's
+    /// own release measure.
+    private static let threshold: CGFloat = 80
+
+    override init(frame: CGRect) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
     }
@@ -894,10 +804,16 @@ private final class PullToRefreshHostView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
+    deinit {
+        detach()
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil {
             attachIfNeeded()
+        } else {
+            detach()
         }
     }
 
@@ -909,111 +825,65 @@ private final class PullToRefreshHostView: UIView {
     /// The host chain up from the content leads to the UIScrollView —
     /// retried on every layout until it's there.
     private func attachIfNeeded() {
+        guard scrollView == nil, window != nil else { return }
         var candidate: UIView? = superview
         while let view = candidate {
             if let scroll = view as? UIScrollView {
-                controller.attach(scroll)
+                attach(scroll)
                 return
             }
             candidate = view.superview
         }
     }
-}
 
-/// The wavy bar at the top edge, ported from the Android client's
-/// `WavyPullIndicator`: a flat track while pulling, the accent's wavy
-/// strip filling with the pull — its wave growing with it — and the
-/// wave running the whole bar's length while the refresh runs. It
-/// fades in with the pull and stays while the refresh holds the rows.
-private struct PullIndicator: View {
-    @ObservedObject var controller: PullToRefreshController
-
-    private static let barWidth: CGFloat = 220
-    private static let stripHeight: CGFloat = 4
-
-    var body: some View {
-        ZStack {
-            // The quiet track the wave fills in on — the resting line
-            // the flat bar reads on.
-            Capsule()
-                .fill(Color.primary.opacity(0.08))
-                .frame(width: Self.barWidth, height: Self.stripHeight)
-            if controller.refreshing {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tick in
-                    WavyBarShape(
-                        fraction: 1,
-                        amplitude: 2.5,
-                        phase: CGFloat(tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60)) * 6
-                    )
-                    .fill(Chumpy.accent)
-                    .frame(width: Self.barWidth, height: 12)
-                }
-            } else {
-                WavyBarShape(
-                    fraction: min(1, controller.progress),
-                    amplitude: 2.5 * min(1, controller.progress),
-                    phase: 0
-                )
-                .fill(Chumpy.accent)
-                .frame(width: Self.barWidth, height: 12)
+    private func attach(_ scroll: UIScrollView) {
+        scrollView = scroll
+        let control = UIRefreshControl()
+        control.addTarget(self, action: #selector(didTrigger), for: .valueChanged)
+        scroll.addSubview(control)
+        refreshControl = control
+        // The threshold's own tick: a drag crossing the depth where the
+        // release would fire pokes once — the Android client's word,
+        // said softly, a quarter of the tap's amplitude.
+        observation = scroll.observe(\.contentOffset, options: [.new]) { [weak self] scroll, _ in
+            guard let self,
+                  scroll.isDragging,
+                  !(self.refreshControl?.isRefreshing ?? false)
+            else { return }
+            let pull = max(0, -scroll.contentOffset.y - scroll.adjustedContentInset.top)
+            let armed = pull >= Self.threshold
+            if armed && !self.armed {
+                Haptics.softPoke()
             }
+            self.armed = armed
         }
-        .opacity(controller.refreshing ? 1 : min(1, controller.progress))
+    }
+
+    /// The page left the window: the control comes off the scroll view
+    /// with the spy, so pages coming and going never stack controls.
+    private func detach() {
+        observation = nil
+        if let control = refreshControl {
+            control.removeTarget(self, action: #selector(didTrigger), for: .valueChanged)
+            control.removeFromSuperview()
+        }
+        refreshControl = nil
+        scrollView = nil
+        armed = false
+    }
+
+    /// The release past the threshold: the poke speaks, the ask runs,
+    /// and the gear spins until the ask settles.
+    @objc private func didTrigger() {
+        Haptics.poke()
+        let control = refreshControl
+        let ask = onRefresh
+        Task { @MainActor in
+            await ask?()
+            control?.endRefreshing()
+        }
     }
 }
-
-/// The wavy strip itself: a ribbon of constant thickness whose center
-/// line waves, drawn from the bar's leading edge up to `fraction` of
-/// its width. The wave's amplitude rides in with the pull's depth —
-/// flat at rest, fully waving at the release threshold — and `phase`
-/// travels the wave along the bar for the indeterminate run.
-private struct WavyBarShape: Shape {
-    /// The share of the width the strip fills, 0...1.
-    var fraction: CGFloat
-    /// The wave's reach above and below the strip's center line.
-    var amplitude: CGFloat
-    /// The wave's travel in radians.
-    var phase: CGFloat
-
-    private static let wavelength: CGFloat = 26
-
-    func path(in rect: CGRect) -> Path {
-        let width = rect.width * max(0, min(1, fraction))
-        guard width > 0 else { return Path() }
-        let half = 2.0
-        let midY = rect.midY
-        var path = Path()
-        var x: CGFloat = 0
-        // The strip's top edge, sampled along the wave.
-        while x < width {
-            let y = midY - half - amplitude * sin(2 * .pi * x / Self.wavelength - phase)
-            if x == 0 { path.move(to: CGPoint(x: 0, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
-            x = min(width, x + 2)
-            if x == width {
-                let y = midY - half - amplitude * sin(2 * .pi * x / Self.wavelength - phase)
-                path.addLine(to: CGPoint(x: width, y: y))
-            }
-        }
-        // The strip's bottom edge back, the same wave, the same
-        // thickness — the ribbon keeps its girth while it waves.
-        while x > 0 {
-            let y = midY + half - amplitude * sin(2 * .pi * x / Self.wavelength - phase)
-            path.addLine(to: CGPoint(x: x, y: y))
-            x = max(0, x - 2)
-            if x == 0 {
-                let y = midY + half - amplitude * sin(-phase)
-                path.addLine(to: CGPoint(x: 0, y: y))
-            }
-        }
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// The spy's door into UIKit: a plain view inside the scroll content
-/// that walks up to the UIScrollView hosting it and watches the offset
-/// and the content size. GeometryReaders went blind inside SwiftUI's
-/// scroll views — the UIScrollView never does.
 private struct ScrollOffsetSpy: UIViewRepresentable {
     let reporter: ScrollReporter
     /// Named `pageTag` — a UIView already owns a `tag` of its own.

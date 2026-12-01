@@ -164,6 +164,8 @@ struct ServersView: View {
                     glowsFromTop: index > 0 && isSelected(model.profiles[index - 1]),
                     glowsFromBottom: index < total - 1 && isSelected(model.profiles[index + 1]),
                     tunnelUp: appState.status == .connected || appState.status == .reasserting,
+                    pingSweepStart: model.pingSweepStart,
+                    askingNow: model.pingingIds.contains(profile.id),
                     onSelect: { select(profile) },
                     onDelete: { model.deleteManualProfile(profile.id) },
                     onTogglePinned: { model.togglePinned(profile) },
@@ -713,6 +715,12 @@ private struct ServerGroupRow: View {
     /// row's own bottom edge.
     var glowsFromBottom: Bool = false
     let tunnelUp: Bool
+    /// The running sweep's start, or nil — the stamp the row's old
+    /// answer wears struck through while the sweep asks again.
+    var pingSweepStart: Date? = nil
+    /// A single ask is measuring this row right now — it wears the
+    /// strike the sweep's stamp gives too.
+    var askingNow: Bool = false
     var onSelect: () -> Void
     var onDelete: () -> Void
     var onTogglePinned: () -> Void
@@ -753,7 +761,7 @@ private struct ServerGroupRow: View {
                     Haptics.poke()
                     onSelect()
                 }
-                .chumpyContextMenu { menu } preview: { previewCard }
+                .chumpyContextMenu { menu } preview: { previewCard(selected: isSelected) }
                 .onAppear { hasSeenPing = pingStamp.isMeasured }
                 .onChange(of: pingStamp) { _ in announcePingChange() }
             if profile.pinned {
@@ -764,36 +772,38 @@ private struct ServerGroupRow: View {
         .animation(.easeInOut(duration: 0.18), value: isSelected)
     }
 
-    /// The menu's own peek: the row as its own standalone card. The
-    /// snapshot of a grouped row reads as no card at all — the slice's
+    /// The menu's own peek: the row as its own standalone card, in
+    /// whatever paint it stands in — the accent's solid plate for the
+    /// standing row, the way the early versions' snapshot showed it,
+    /// and the opaque grouped fill for a resting one, for the slice's
     /// quiet tint all but vanishes over the peek's blur, leaving the
-    /// texts floating — so the peek hands the row a card of its own:
-    /// the opaque grouped fill, the full card's corners, the row in
-    /// its resting paint.
-    private var previewCard: some View {
-        rowBody(selected: false)
+    /// texts floating without a card of their own.
+    private func previewCard(selected: Bool) -> some View {
+        rowBody(selected: selected)
             .padding(16)
             .frame(minHeight: 72)
             .background(
                 RoundedRectangle(cornerRadius: Chumpy.cardRadius, style: .continuous)
-                    .fill(Chumpy.surfaceContainer)
+                    .fill(selected ? Chumpy.accent : Chumpy.surfaceContainer)
             )
     }
 
-    /// The pin's mark: a pinned row wears the pin itself, tucked into
-    /// the row's top-right corner — big enough to read, fully on the
-    /// row's own paint, at the row's own dice-rolled angle the way the
-    /// Android client wears it (15° to 45°, the needle walking into the
-    /// card). The accent's own readable ink — the one color built to
-    /// stand on the selected row's accent plate, and a quiet contrast
-    /// on the resting fill.
+    /// The pin's mark: a pinned row wears the pin itself, stuck
+    /// through the row's top-right corner — a little over the edge, at
+    /// the row's own dice-rolled angle the way the Android client
+    /// wears it (15° to 45°, the needle walking into the card, the
+    /// head leaning out of the corner). The accent's own readable
+    /// ink — the one color built to stand on the selected row's
+    /// accent plate — with a hairline shadow, so the leaning head
+    /// reads over whatever stands behind it past the row's own edge.
     private var pinBadge: some View {
         Image(systemName: "pin.fill")
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(onAccent)
             .rotationEffect(.degrees(pinTilt))
+            .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
             .padding(.trailing, 10)
-            .padding(.top, 8)
+            .offset(x: 6, y: -8)
             .allowsHitTesting(false)
     }
 
@@ -878,9 +888,21 @@ private struct ServerGroupRow: View {
         PingStamp(delay: profile.testDelayMillis, at: profile.lastTestAt)
     }
 
+    /// The sweep's strike: a sweep's stamp marks the old answers — every
+    /// number older than the stamp wears the line, for the sweep is
+    /// asking again and the struck number is the last answer that still
+    /// stands; the row's own fresh answer lands past the stamp and the
+    /// strike comes off it. A single ask (the menu's test) strikes its
+    /// own row the same way. Ported from the Android client's `crossed`.
+    private var crossed: Bool {
+        if askingNow { return true }
+        guard let sweepStart = pingSweepStart else { return false }
+        return (profile.lastTestAt ?? .distantPast) < sweepStart
+    }
+
     /// The row's own body, parametric in its selection so the context
-    /// menu's peek can wear the resting paint whatever the live row
-    /// stands in.
+    /// menu's peek can mirror whatever the live row stands in — the
+    /// accent plate for the picked one, the resting paint otherwise.
     private func rowBody(selected: Bool) -> some View {
         HStack(spacing: 16) {
             tile(selected: selected)
@@ -892,28 +914,24 @@ private struct ServerGroupRow: View {
                         .foregroundStyle(selected ? onAccent : Color.primary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    // The last real ping, with the sweep's hand-over:
-                    // the old number fades out, the new one flies in
-                    // from the right — the rows trade their numbers one
-                    // by one as the sweep answers each of them.
+                    // The last real ping, with the sweep's own word on it:
+                    // a value older than the running sweep's stamp wears
+                    // the strike — the sweep is asking again, and the
+                    // struck number is the last answer that still stands —
+                    // and the fresh answer takes the old one's seat with
+                    // the system's own numeric morph, natively.
                     if let pingText {
-                        Text("  ·  \(pingText)")
+                        // The strike wears the value alone: the separator
+                        // is the row's own punctuation, and punctuation
+                        // doesn't answer to the sweep.
+                        (Text("  ·  ") + Text(pingText).strikethrough(crossed))
                             .font(.system(size: 13))
                             .lineLimit(1)
                             .foregroundStyle(pingColor(selected: selected))
-                            .id(pingStamp)
-                            .transition(
-                                .asymmetric(
-                                    insertion: .move(edge: .trailing).combined(with: .opacity),
-                                    removal: .opacity
-                                )
-                            )
+                            .chumpyNumericSwap()
+                            .animation(.default, value: pingStamp)
                     }
                 }
-                .animation(
-                    .spring(response: 0.35, dampingFraction: 0.85),
-                    value: pingStamp
-                )
                 Text(subtitle)
                     .font(.system(size: 13))
                     .foregroundStyle(selected ? onAccent.opacity(0.78) : Color.secondary)
@@ -1200,14 +1218,15 @@ private struct SubscriptionChooserSheet: View {
                     Label("servers.deleteSubscription", systemImage: "trash")
                 }
             } preview: {
-                // The peek wears the row as its own standalone card —
-                // the same fix the servers rows' peek carries.
-                groupRowBody(name: name, subtitle: subtitle, selected: false)
+                // The peek wears the row as its own standalone card,
+                // mirroring whatever paint it stands in — the servers
+                // rows' peek own law.
+                groupRowBody(name: name, subtitle: subtitle, selected: isSelected)
                     .padding(16)
                     .frame(minHeight: 72)
                     .background(
                         RoundedRectangle(cornerRadius: Chumpy.cardRadius, style: .continuous)
-                            .fill(Chumpy.surfaceContainer)
+                            .fill(isSelected ? Chumpy.accent : Chumpy.surfaceContainer)
                     )
             }
     }
