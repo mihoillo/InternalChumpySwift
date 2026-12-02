@@ -761,7 +761,7 @@ private struct ServerGroupRow: View {
                     Haptics.poke()
                     onSelect()
                 }
-                .chumpyContextMenu { menu } preview: { previewCard(selected: isSelected) }
+                .contextMenu { menu }
                 .onAppear { hasSeenPing = pingStamp.isMeasured }
                 .onChange(of: pingStamp) { _ in announcePingChange() }
             if profile.pinned {
@@ -770,22 +770,6 @@ private struct ServerGroupRow: View {
         }
         .opacity(profile.concealed ? 0.45 : 1)
         .animation(.easeInOut(duration: 0.18), value: isSelected)
-    }
-
-    /// The menu's own peek: the row as its own standalone card, in
-    /// whatever paint it stands in — the accent's solid plate for the
-    /// standing row, the way the early versions' snapshot showed it,
-    /// and the opaque grouped fill for a resting one, for the slice's
-    /// quiet tint all but vanishes over the peek's blur, leaving the
-    /// texts floating without a card of their own.
-    private func previewCard(selected: Bool) -> some View {
-        rowBody(selected: selected)
-            .padding(16)
-            .frame(minHeight: 72)
-            .background(
-                RoundedRectangle(cornerRadius: Chumpy.cardRadius, style: .continuous)
-                    .fill(selected ? Chumpy.accent : Chumpy.surfaceContainer)
-            )
     }
 
     /// The pin's mark: a pinned row wears the pin itself, stuck
@@ -822,15 +806,19 @@ private struct ServerGroupRow: View {
     /// The row's own paint, riding behind the content as its background —
     /// its slice of the group's one card: the card's own shape (the
     /// subscription card's very shape) grown toward the group's inside
-    /// and cut back to the row's bounds. The resting row wears the flat
-    /// quiet fill — the frost is gone from the rows, for the material
-    /// carries its own white gradient sheen that read as a glow over
-    /// every row's top; the rows stay flat. The selected one wears the
-    /// accent's own solid plate — never a transparent wash. The layers
-    /// crossfade, for a style swap animates between styles that don't
-    /// blend and renders black.
+    /// and cut back to the row's bounds. The page's own paint sits
+    /// underneath, making the slice opaque: the quiet fill is a
+    /// translucent tint by design, and alone it reads as nothing over
+    /// the peek's blur — the base keeps the system's own snapshot a
+    /// real card, and the selection's crossfade blends two solids,
+    /// never a transparent wash. The resting row wears the flat quiet
+    /// fill — no frost, no gradient sheen; the selected one wears the
+    /// accent's own solid plate. The layers crossfade, for a style
+    /// swap animates between styles that don't blend and renders
+    /// black.
     private var rowFill: some View {
         ZStack {
+            rowSlice.fill(Color(.systemBackground))
             rowSlice.fill(Chumpy.surfaceContainerLow)
             rowSlice.fill(Chumpy.accent)
                 .opacity(isSelected ? 1 : 0)
@@ -900,9 +888,9 @@ private struct ServerGroupRow: View {
         return (profile.lastTestAt ?? .distantPast) < sweepStart
     }
 
-    /// The row's own body, parametric in its selection so the context
-    /// menu's peek can mirror whatever the live row stands in — the
-    /// accent plate for the picked one, the resting paint otherwise.
+    /// The row's own body, parametric in its selection — the standing
+    /// row paints its ink on the accent plate, the resting one on the
+    /// quiet fill.
     private func rowBody(selected: Bool) -> some View {
         HStack(spacing: 16) {
             tile(selected: selected)
@@ -1209,7 +1197,7 @@ private struct SubscriptionChooserSheet: View {
                 model.selectSubscription(id)
                 dismiss()
             }
-            .chumpyContextMenu {
+            .contextMenu {
                 Button(role: .destructive) {
                     Haptics.poke()
                     model.deleteSubscription(id)
@@ -1217,22 +1205,12 @@ private struct SubscriptionChooserSheet: View {
                 } label: {
                     Label("servers.deleteSubscription", systemImage: "trash")
                 }
-            } preview: {
-                // The peek wears the row as its own standalone card,
-                // mirroring whatever paint it stands in — the servers
-                // rows' peek own law.
-                groupRowBody(name: name, subtitle: subtitle, selected: isSelected)
-                    .padding(16)
-                    .frame(minHeight: 72)
-                    .background(
-                        RoundedRectangle(cornerRadius: Chumpy.cardRadius, style: .continuous)
-                            .fill(isSelected ? Chumpy.accent : Chumpy.surfaceContainer)
-                    )
             }
     }
 
-    /// The row's own body, parametric in its selection so the peek can
-    /// wear the resting paint whatever the live row stands in.
+    /// The row's own body, parametric in its selection — the standing
+    /// row paints its ink on the accent plate, the resting one on the
+    /// quiet fill.
     private func groupRowBody(name: String, subtitle: String, selected: Bool) -> some View {
         HStack(spacing: 16) {
             ZStack {
@@ -1304,11 +1282,16 @@ private struct SubscriptionChooserSheet: View {
 
     /// The row's own paint — its slice of the group's one card: the
     /// card's own shape (the subscription card's very shape) grown
-    /// toward the group's inside and cut back to the row's bounds. The
-    /// flat quiet fill at rest — no frost, no gradient sheen — the
-    /// accent's solid plate when standing.
+    /// toward the group's inside and cut back to the row's bounds.
+    /// The page's own paint sits underneath, making the slice opaque —
+    /// the quiet fill is a translucent tint by design, and alone it
+    /// reads as nothing over the peek's blur; the base keeps the
+    /// system's own snapshot a real card and the selection's crossfade
+    /// a blend of two solids. The flat quiet fill at rest — no frost,
+    /// no gradient sheen — the accent's solid plate when standing.
     private func rowFill(isFirst: Bool, isLast: Bool, isSelected: Bool) -> some View {
         ZStack {
+            CardSliceShape(top: isFirst, bottom: isLast).fill(Color(.systemBackground))
             CardSliceShape(top: isFirst, bottom: isLast).fill(Chumpy.surfaceContainerLow)
             CardSliceShape(top: isFirst, bottom: isLast).fill(Chumpy.accent)
                 .opacity(isSelected ? 1 : 0)
